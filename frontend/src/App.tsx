@@ -95,7 +95,7 @@ export default function App() {
         <Route path="/transitos"       element={muro(<Transitos />)} />
         <Route path="/ocr"             element={muro(<OcrDashboard />)} />
         <Route path="/bitacora"        element={soloTi(<Bitacora />)} />
-        <Route path="/inventario"      element={muro(<Inventario />)} />
+        <Route path="/inventario/:seccion?" element={soloTi(<Inventario />)} />
         <Route path="/*" element={
           auth.user ? <AppLayout /> : <Navigate to="/login" replace />
         } />

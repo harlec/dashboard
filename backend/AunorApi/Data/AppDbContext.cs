@@ -32,6 +32,11 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<BitRegistro>       BitRegistros       { get; set; }
     public DbSet<BitRegistroSede>   BitRegistroSedes   { get; set; }
     public DbSet<BitComentario>     BitComentarios     { get; set; }
+    public DbSet<InvSede>           InvSedes           { get; set; }
+    public DbSet<InvZona>           InvZonas           { get; set; }
+    public DbSet<InvCategoria>      InvCategorias      { get; set; }
+    public DbSet<InvPersona>        InvPersonas        { get; set; }
+    public DbSet<InvActivo>         InvActivos         { get; set; }
     public DbSet<NetDevice>         NetDevices         { get; set; }
     public DbSet<NetLink>           NetLinks           { get; set; }
     public DbSet<NetSample>         NetSamples         { get; set; }
@@ -145,6 +150,37 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.HasIndex(x => x.SedeId).HasDatabaseName("IX_BitRegistroSede_Sede");
         });
         m.Entity<BitComentario>(e => { e.ToTable("BitComentario"); e.Property(x => x.Texto).HasMaxLength(1000); });
+
+        // ── Inventario de activos (sqlserver/migration_inventario.sql) ──
+        m.Entity<InvSede>(e => { e.ToTable("InvSede"); e.Property(x => x.Codigo).HasMaxLength(4); e.Property(x => x.Nombre).HasMaxLength(100); e.HasIndex(x => x.Codigo).IsUnique(); });
+        m.Entity<InvZona>(e => {
+            e.ToTable("InvZona"); e.Property(x => x.Codigo).HasMaxLength(4); e.Property(x => x.Nombre).HasMaxLength(100);
+            e.HasOne(x => x.Sede).WithMany().HasForeignKey(x => x.SedeId).OnDelete(DeleteBehavior.NoAction);
+            e.HasIndex(x => new { x.SedeId, x.Codigo }).IsUnique();
+        });
+        m.Entity<InvCategoria>(e => {
+            e.ToTable("InvCategoria"); e.Property(x => x.Tipo).HasMaxLength(20); e.Property(x => x.Codigo).HasMaxLength(4); e.Property(x => x.Nombre).HasMaxLength(100);
+            e.HasIndex(x => new { x.Tipo, x.Codigo }).IsUnique();
+        });
+        m.Entity<InvPersona>(e => {
+            e.ToTable("InvPersona");
+            foreach (var p in new[] { nameof(InvPersona.Apellidos), nameof(InvPersona.Nombres), nameof(InvPersona.CodigoSap), nameof(InvPersona.Area), nameof(InvPersona.Puesto), nameof(InvPersona.Correo) })
+                e.Property(p).HasMaxLength(100);
+            e.HasOne(x => x.Sede).WithMany().HasForeignKey(x => x.SedeId).OnDelete(DeleteBehavior.NoAction);
+        });
+        m.Entity<InvActivo>(e => {
+            e.ToTable("InvActivo");
+            e.Property(x => x.Codigo).HasMaxLength(30); e.Property(x => x.Nombre).HasMaxLength(150);
+            e.Property(x => x.Estado).HasMaxLength(20); e.Property(x => x.Criticidad).HasMaxLength(10);
+            foreach (var p in new[] { nameof(InvActivo.Marca), nameof(InvActivo.Modelo), nameof(InvActivo.Serie), nameof(InvActivo.Hostname), nameof(InvActivo.CodigoInventario) })
+                e.Property(p).HasMaxLength(100);
+            e.Property(x => x.Ip).HasMaxLength(45); e.Property(x => x.Mac).HasMaxLength(45); e.Property(x => x.Notas).HasMaxLength(1000);
+            e.HasOne(x => x.Categoria).WithMany().HasForeignKey(x => x.CategoriaId).OnDelete(DeleteBehavior.NoAction);
+            e.HasOne(x => x.Sede).WithMany().HasForeignKey(x => x.SedeId).OnDelete(DeleteBehavior.NoAction);
+            e.HasOne(x => x.Zona).WithMany().HasForeignKey(x => x.ZonaId).OnDelete(DeleteBehavior.NoAction);
+            e.HasOne(x => x.Persona).WithMany().HasForeignKey(x => x.PersonaId).OnDelete(DeleteBehavior.NoAction);
+            e.HasIndex(x => x.Codigo).IsUnique();
+        });
 
         m.Entity<AuditLog>(e => {
             e.ToTable("audit_log");

@@ -26,7 +26,7 @@ const NAV: NavEntrada[] = [
     { to: '/reporte',    label: 'Reporte SLA', Icon: ChartBarIcon },
     { to: '/bitacora',   label: 'Bitácora',    Icon: BookOpenIcon, soloTi: true },
   ] },
-  { to: '/inventario', label: 'Inventario', Icon: ArchiveBoxIcon },
+  { to: '/inventario', label: 'Inventario', Icon: ArchiveBoxIcon, soloTi: true },
   { to: '/reportes',   label: 'Reportes',   Icon: DocumentTextIcon },
   { to: '/admin',      label: 'Admin',      Icon: Cog6ToothIcon },
 ]

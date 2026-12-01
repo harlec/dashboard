@@ -1,0 +1,66 @@
+// Cliente de la API de Inventario (/api/inventario). Los errores del backend traen { error } en español.
+const BASE = '/api/inventario'
+
+export interface Sede { id: number; codigo: string; nombre: string; activo: boolean }
+export interface Zona { id: number; sedeId: number; codigo: string; nombre: string; activo: boolean }
+export interface Categoria { id: number; tipo: string; codigo: string; nombre: string; activo: boolean }
+export interface Catalogos {
+  sedes: Sede[]; zonas: Zona[]; categorias: Categoria[]
+  tipos: { id: string; prefijo: string }[]
+  estados: { id: string; nombre: string }[]
+  criticidades: { id: string; nombre: string }[]
+}
+export interface ActivoInput {
+  nombre: string; categoriaId: number; sedeId: number; zonaId: number | null; personaId: number | null
+  estado: string; criticidad: string
+  marca: string | null; modelo: string | null; serie: string | null; hostname: string | null; ip: string | null; mac: string | null
+  codigoInventario: string | null; fechaCompra: string | null; garantiaFin: string | null; notas: string | null
+  correlativo?: number | null
+}
+export interface Activo extends Omit<ActivoInput, 'correlativo'> {
+  id: number; codigo: string; categoria: string; tipo: string; sede: string; zona: string | null; persona: string | null
+}
+export interface Persona {
+  id: number; apellidos: string; nombres: string; codigoSap: string | null; area: string | null; puesto: string | null
+  correo: string | null; sedeId: number | null; sede: string | null; activo: boolean; activos: number
+}
+export type PersonaInput = Omit<Persona, 'id' | 'sede' | 'activos'>
+export interface Conteo { nombre: string; total: number }
+export interface Resumen {
+  total: number; retirados: number; criticos: number; sinResponsable: number; garantiaVencida: number; garantiaPorVencer: number
+  porSede: Conteo[]; porTipo: Conteo[]; porCategoria: Conteo[]; porEstado: Conteo[]
+}
+export interface Filtros { q?: string; tipo?: string; sedeId?: number | ''; categoriaId?: number | ''; estado?: string; personaId?: number | '' }
+
+async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, { credentials: 'include', headers: { 'Content-Type': 'application/json' }, ...init })
+  if (res.status === 401) { window.location.href = '/login'; throw new Error('Unauthorized') }
+  if (!res.ok) {
+    const txt = await res.text()
+    let msg = txt
+    try { msg = JSON.parse(txt).error ?? txt } catch { /* texto plano */ }
+    throw new Error(msg || `Error ${res.status}`)
+  }
+  return res.status === 204 ? (undefined as T) : res.json()
+}
+
+const qs = (o: object) => new URLSearchParams(
+  Object.entries(o).filter(([, v]) => v != null && v !== '').map(([k, v]) => [k, String(v)])).toString()
+const cuerpo = (method: string, body: object) => ({ method, body: JSON.stringify(body) })
+
+export const inventarioApi = {
+  catalogos: () => req<Catalogos>('/catalogos'),
+  resumen: () => req<Resumen>('/resumen'),
+  siguienteCodigo: (categoriaId: number, sedeId: number, zonaId: number | null) =>
+    req<{ codigo: string; correlativo: number }>(`/siguiente-codigo?${qs({ categoriaId, sedeId, zonaId })}`),
+  activos: (f: Filtros & { page: number; pageSize: number }) => req<{ total: number; page: number; pageSize: number; items: Activo[] }>(`/activos?${qs(f)}`),
+  crear: (a: ActivoInput) => req<{ id: number; codigo: string }>('/activos', cuerpo('POST', a)),
+  editar: (id: number, a: ActivoInput) => req<{ id: number }>(`/activos/${id}`, cuerpo('PUT', a)),
+  eliminar: (id: number) => req<void>(`/activos/${id}`, { method: 'DELETE' }),
+  exportarUrl: (f: Filtros) => `${BASE}/exportar?${qs(f)}`,
+  personas: () => req<Persona[]>('/personas'),
+  guardarPersona: (id: number | null, p: PersonaInput) =>
+    req<{ id: number }>(id == null ? '/personas' : `/personas/${id}`, cuerpo(id == null ? 'POST' : 'PUT', p)),
+  guardarCatalogo: (catalogo: 'sedes' | 'zonas' | 'categorias', id: number | null, body: object) =>
+    req<unknown>(id == null ? `/catalogos/${catalogo}` : `/catalogos/${catalogo}/${id}`, cuerpo(id == null ? 'POST' : 'PUT', body)),
+}

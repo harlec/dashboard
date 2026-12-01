@@ -232,6 +232,17 @@ using (var scopeBit = app.Services.CreateScope())
     }
 }
 
+// ── Inventario: catálogos iniciales (mismo criterio que la Bitácora)
+using (var scopeInv = app.Services.CreateScope())
+{
+    try { InventarioSeed.AplicarAsync(scopeInv.ServiceProvider.GetRequiredService<AppDbContext>()).GetAwaiter().GetResult(); }
+    catch (Exception ex)
+    {
+        scopeInv.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("Inventario")
+            .LogWarning(ex, "No se pudieron sembrar los catálogos del Inventario: ¿se ejecutó migration_inventario.sql?");
+    }
+}
+
 // ── Swagger UI: apagado en producción (expone el mapa completo de la API sin auth).
 // Para activarlo temporalmente: ENABLE_SWAGGER=true
 if (app.Environment.IsDevelopment() || Environment.GetEnvironmentVariable("ENABLE_SWAGGER") == "true")
