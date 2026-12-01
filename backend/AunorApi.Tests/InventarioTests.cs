@@ -111,6 +111,19 @@ public class InventarioControllerTests
     }
 
     [Fact]
+    public async Task Un_puesto_compartido_no_exige_nombres_y_guarda_sus_integrantes()
+    {
+        var (db, c) = await Nuevo(nameof(Un_puesto_compartido_no_exige_nombres_y_guarda_sus_integrantes));
+        Assert.IsType<BadRequestObjectResult>(await c.CrearPersona(new("Solo apellido", null, null, null, null, null, null, true)));
+        Assert.IsType<OkObjectResult>(await c.CrearPersona(new("Patrulla Huarmey", "se ignora", null, null, null, null, null, true, true, "Uno\nDos")));
+        var p = db.InvPersonas.Single();
+        Assert.Equal((true, "", "Uno\nDos"), (p.EsGrupo, p.Nombres, p.Integrantes));
+
+        await c.Crear(Req(db) with { PersonaId = p.Id });
+        Assert.Equal(p.Id, db.InvActivos.Single().PersonaId);
+    }
+
+    [Fact]
     public async Task La_siembra_no_repone_lo_editado()
     {
         var (db, _) = await Nuevo(nameof(La_siembra_no_repone_lo_editado));

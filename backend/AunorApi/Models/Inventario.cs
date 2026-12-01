@@ -30,9 +30,13 @@ public class InvCategoria
     public bool Activo { get; set; } = true;
 }
 
+// Responsable de activos: una persona o un puesto compartido por el que rotan varias
+// (patrulla, módulo, cuadrilla). En un puesto, Apellidos guarda su nombre y Nombres queda vacío.
 public class InvPersona
 {
     public int Id { get; set; }
+    public bool EsGrupo { get; set; }
+    public string? Integrantes { get; set; }   // solo puestos compartidos, uno por línea
     public string Apellidos { get; set; } = "";
     public string Nombres { get; set; } = "";
     public string? CodigoSap { get; set; }

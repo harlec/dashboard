@@ -16,7 +16,8 @@ public record InvActivoRequest(
     DateTime? FechaCompra, DateTime? GarantiaFin, string? Notas, int? Correlativo = null);
 
 public record InvPersonaRequest(
-    string? Apellidos, string? Nombres, string? CodigoSap, string? Area, string? Puesto, string? Correo, int? SedeId, bool? Activo);
+    string? Apellidos, string? Nombres, string? CodigoSap, string? Area, string? Puesto, string? Correo, int? SedeId, bool? Activo,
+    bool? EsGrupo = null, string? Integrantes = null);
 
 // Cuerpo único para los catálogos (sedes, zonas, categorías)
 public record InvCatalogoRequest(string? Codigo, string? Nombre, string? Tipo, int? SedeId, bool? Activo);
@@ -279,7 +280,7 @@ public class InventarioController(AppDbContext db, AuditService audit) : Control
         .OrderBy(x => x.Apellidos).ThenBy(x => x.Nombres)
         .Select(x => new
         {
-            x.Id, x.Apellidos, x.Nombres, x.CodigoSap, x.Area, x.Puesto, x.Correo, x.SedeId, x.Activo,
+            x.Id, x.EsGrupo, x.Integrantes, x.Apellidos, x.Nombres, x.CodigoSap, x.Area, x.Puesto, x.Correo, x.SedeId, x.Activo,
             sede = x.Sede != null ? x.Sede.Nombre : null,
             activos = db.InvActivos.Count(a => a.PersonaId == x.Id && !a.Eliminado),
         }).ToListAsync());
@@ -293,11 +294,20 @@ public class InventarioController(AppDbContext db, AuditService audit) : Control
     async Task<IActionResult> GuardarPersona(int? id, InvPersonaRequest r)
     {
         var apellidos = r.Apellidos?.Trim() ?? ""; var nombres = r.Nombres?.Trim() ?? "";
-        if (apellidos.Length is 0 or > 100 || nombres.Length is 0 or > 100) return Mal("Apellidos y nombres son obligatorios (máx. 100)");
         if (new[] { r.CodigoSap, r.Area, r.Puesto, r.Correo }.Any(s => s?.Length > 100)) return Mal("Los campos admiten hasta 100 caracteres");
         if (r.SedeId is { } s && !await db.InvSedes.AnyAsync(x => x.Id == s)) return Mal("Sede inválida");
         var p = id is null ? new InvPersona() : await db.InvPersonas.FindAsync(id);
         if (p is null) return NotFound();
+        var esGrupo = r.EsGrupo ?? p.EsGrupo;
+        if (esGrupo)
+        {
+            if (apellidos.Length is 0 or > 100) return Mal("Escribe el nombre del puesto (máx. 100)");
+            if (r.Integrantes?.Length > 2000) return Mal("Los integrantes admiten hasta 2000 caracteres");
+            nombres = "";
+        }
+        else if (apellidos.Length is 0 or > 100 || nombres.Length is 0 or > 100)
+            return Mal("Apellidos y nombres son obligatorios (máx. 100)");
+        p.EsGrupo = esGrupo; p.Integrantes = esGrupo ? Limpio(r.Integrantes) : null;
         p.Apellidos = apellidos; p.Nombres = nombres; p.CodigoSap = Limpio(r.CodigoSap); p.Area = Limpio(r.Area);
         p.Puesto = Limpio(r.Puesto); p.Correo = Limpio(r.Correo); p.SedeId = r.SedeId; p.Activo = r.Activo ?? p.Activo;
         if (id is null) db.InvPersonas.Add(p);

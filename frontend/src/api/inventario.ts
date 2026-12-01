@@ -21,6 +21,7 @@ export interface Activo extends Omit<ActivoInput, 'correlativo'> {
   id: number; codigo: string; categoria: string; tipo: string; sede: string; zona: string | null; persona: string | null
 }
 export interface Persona {
+  esGrupo: boolean; integrantes: string | null
   id: number; apellidos: string; nombres: string; codigoSap: string | null; area: string | null; puesto: string | null
   correo: string | null; sedeId: number | null; sede: string | null; activo: boolean; activos: number
 }

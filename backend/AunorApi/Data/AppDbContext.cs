@@ -164,6 +164,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         });
         m.Entity<InvPersona>(e => {
             e.ToTable("InvPersona");
+            e.Property(x => x.Integrantes).HasMaxLength(2000);
             foreach (var p in new[] { nameof(InvPersona.Apellidos), nameof(InvPersona.Nombres), nameof(InvPersona.CodigoSap), nameof(InvPersona.Area), nameof(InvPersona.Puesto), nameof(InvPersona.Correo) })
                 e.Property(p).HasMaxLength(100);
             e.HasOne(x => x.Sede).WithMany().HasForeignKey(x => x.SedeId).OnDelete(DeleteBehavior.NoAction);
