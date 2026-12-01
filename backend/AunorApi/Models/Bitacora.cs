@@ -48,6 +48,8 @@ public class BitPalabraClave
 
 public class BitRegistro
 {
+    public byte? TipoItil { get; set; }      // ITIL: 1=Incidente 2=Solicitud 3=Cambio 4=Problema 5=Operación; null = sin clasificar
+    public string? Solucion { get; set; }    // solución aplicada
     public int      Id              { get; set; }
     public byte     Tipo            { get; set; } = 1;   // 1 = Actividad; 2 = Ticket (reservado, sin uso)
     public DateTime FechaActividad  { get; set; }

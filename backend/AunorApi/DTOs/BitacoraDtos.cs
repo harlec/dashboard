@@ -3,9 +3,9 @@ namespace AunorApi.DTOs;
 public record BitRegistroRequest(
     string? Descripcion, List<int>? SedeIds, DateTime? Fecha, int? CategoriaId, int? ResponsableId,
     int? ProveedorId, string? Solicitante, int? DuracionMin, byte? Estado, string? EquipoRef,
-    DateTime? FechaSolucion = null);
+    DateTime? FechaSolucion = null, byte? TipoItil = null, string? Solucion = null);
 
-public record BitResolverRequest(DateTime? Fecha);
+public record BitResolverRequest(DateTime? Fecha, string? Solucion = null);
 
 public record BitComentarioRequest(string? Texto);
 

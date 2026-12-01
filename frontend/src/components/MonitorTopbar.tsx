@@ -1,9 +1,9 @@
 import { Bars3Icon } from '@heroicons/react/24/outline'
 import { WallTopbar } from './WallTopbar'
-import { linksPara } from './navLinks'
+import { menuPara } from './navLinks'
+import { NavLista } from './NavMenu'
 import { ThemeToggle } from './ThemeToggle'
 import { useEffect, useRef, useState } from 'react'
-import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 
 interface Props { activo: string; signalStatus?: 'idle' | 'ok' | 'error' }
@@ -34,8 +34,7 @@ function useAncho() {
 export function MonitorTopbar({ activo, signalStatus = 'ok' }: Props) {
   const ancho = useAncho()
   const { user, logout } = useAuth()
-  const linksVisibles = linksPara(user?.rol)
-  const { pathname } = useLocation()
+  const menu = menuPara(user?.rol)
   const [open, setOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
   const now = useClock()
@@ -67,7 +66,7 @@ export function MonitorTopbar({ activo, signalStatus = 'ok' }: Props) {
     <nav className="flex items-center justify-between px-4 sm:px-6 h-[60px] sticky top-0 z-50 gap-4"
       style={{ background: 'linear-gradient(180deg, var(--pg-top) 0%, var(--pg-bot) 100%)', boxShadow: 'inset 0 -1px 0 rgb(var(--ov) / 0.06)' }}>
       <div className="flex items-center gap-3 min-w-0">
-        <div className="relative flex-shrink-0 md:hidden" ref={menuRef}>
+        <div className="relative flex-shrink-0" ref={menuRef}>
           <button
             onClick={() => setOpen(o => !o)}
             aria-label="Menú de navegación"
@@ -80,17 +79,8 @@ export function MonitorTopbar({ activo, signalStatus = 'ok' }: Props) {
 
           {open && (
             <div className="absolute left-0 top-[calc(100%+8px)] w-56 bg-surface-2 border border-border
-              rounded-xl p-1.5 shadow-2xl z-50">
-              {linksVisibles.map(({ to, label, Icon }) => (
-                <Link key={to} to={to} onClick={() => setOpen(false)}
-                  className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-[0.85rem] transition-colors ${
-                    pathname === to
-                      ? 'bg-ink/10 text-ink font-semibold'
-                      : 'text-ink/60 hover:bg-ink/10 hover:text-ink'}`}>
-                  <Icon className="w-[18px] h-[18px] flex-shrink-0" />
-                  {label}
-                </Link>
-              ))}
+              rounded-xl p-1.5 shadow-2xl z-50 max-h-[80vh] overflow-y-auto">
+              <NavLista menu={menu} activo={activo} onElegir={() => setOpen(false)} />
               <div className="border-t border-border my-1.5" />
               <button onClick={logout}
                 className="w-full text-left px-3 py-2 rounded-lg text-[0.85rem] text-ink/50
@@ -103,18 +93,6 @@ export function MonitorTopbar({ activo, signalStatus = 'ok' }: Props) {
 
         <div className="flex-shrink-0 text-[1.4rem] font-bold tracking-[0.2em]" style={{ color: 'light-dark(oklch(0.488 0.121 195), oklch(0.84 0.11 195))' }}>SIGMA</div>
 
-        <div className="hidden md:flex gap-1 min-w-0 overflow-x-auto [scrollbar-width:none]">
-          {linksVisibles.map(({ to, label }) => (
-            <Link key={to} to={to}
-              className={`px-3 xl:px-3.5 py-1.5 rounded-[11px] text-[0.84rem] xl:text-[0.95rem] font-medium transition-all whitespace-nowrap ${
-                pathname === to ? 'text-ink' : 'text-ink/60 hover:bg-ink/10 hover:text-ink'}`}
-              style={pathname === to
-                ? { background: 'light-dark(oklch(0.916 0.032 210 / 0.75), oklch(0.34 0.045 210 / .75))', boxShadow: 'inset 0 0 0 1px light-dark(oklch(0.565 0.099 200 / 0.35), oklch(0.70 0.09 200 / .35))' }
-                : undefined}>
-              {label}
-            </Link>
-          ))}
-        </div>
       </div>
 
       <div className="flex items-center gap-2.5 flex-shrink-0">

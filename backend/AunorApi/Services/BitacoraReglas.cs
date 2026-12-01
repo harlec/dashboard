@@ -12,6 +12,27 @@ public static partial class BitacoraReglas
     public const int MaxDuracionMin = 24 * 60;
     public const int DiasEdicion    = 7;
     public const byte EstadoHecho = 1, EstadoEnProceso = 2;
+    public const int MaxSolucion    = 1000;
+    public const byte TipoIncidente = 1, TipoSolicitud = 2, TipoCambio = 3, TipoProblema = 4, TipoOperacion = 5;
+
+    public static string NombreTipo(byte? tipo) => tipo switch
+    {
+        TipoIncidente => "Incidente",
+        TipoSolicitud => "Solicitud",
+        TipoCambio    => "Cambio",
+        TipoProblema  => "Problema",
+        TipoOperacion => "Operación",
+        _             => "Sin clasificar",
+    };
+
+    // Un incidente no se puede dar por resuelto sin decir cómo se resolvió
+    public static string? ErrorSolucion(byte? tipo, byte estado, string? solucion)
+    {
+        if (solucion?.Trim().Length > MaxSolucion) return $"La solución admite hasta {MaxSolucion} caracteres";
+        if (tipo == TipoIncidente && estado == EstadoHecho && string.IsNullOrWhiteSpace(solucion))
+            return "Escribe la solución aplicada al incidente (o márcalo como en proceso)";
+        return null;
+    }
 
     public record Palabra(string Texto, int? SedeId, int? CategoriaId);
     public record Deteccion(IReadOnlyList<int> SedeIds, int? CategoriaId);
@@ -19,7 +40,7 @@ public static partial class BitacoraReglas
     public record Entrada(
         string? Descripcion, IReadOnlyCollection<int>? SedeIds, DateTime? Fecha,
         int? DuracionMin, string? Solicitante, string? EquipoRef, byte? Estado,
-        DateTime? FechaSolucion = null);
+        DateTime? FechaSolucion = null, byte? TipoItil = null, string? Solucion = null);
 
     // ── Normalización: minúsculas y sin tildes ─────────────────────────────
     public static string Normalizar(string? s)
@@ -79,6 +100,8 @@ public static partial class BitacoraReglas
             if (fs > ahora.AddMinutes(5)) errores.Add("La fecha de solución no puede ser futura");
             else if (fs.Date < (e.Fecha ?? ahora).Date) errores.Add("La solución no puede ser anterior a la actividad");
         }
+        if (e.TipoItil is { } t && t is < TipoIncidente or > TipoOperacion) errores.Add("Tipo de registro inválido");
+        if (ErrorSolucion(e.TipoItil, EstadoPorDefecto(e.Estado), e.Solucion) is { } es2) errores.Add(es2);
         return errores;
     }
 

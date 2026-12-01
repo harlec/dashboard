@@ -1,6 +1,7 @@
 import { Bars3Icon } from '@heroicons/react/24/outline'
 import { useAuth } from '../hooks/useAuth'
-import { linksPara } from '../components/navLinks'
+import { menuPara } from '../components/navLinks'
+import { NavLista } from '../components/NavMenu'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type ViaConteo, type IncidenteItem, type EquipoLive, type DisponibilidadDiaria } from '../api/client'
@@ -458,12 +459,7 @@ export function NocMuro() {
                   boxShadow: 'inset 0 1px 0 rgb(var(--ov) / 0.07), 0 14px 40px rgb(var(--shadow) / 0.45)',
                   display: 'flex', flexDirection: 'column', gap: 2,
                 }}>
-                  {linksPara(user?.rol).map(l => (
-                    <Link key={l.to} to={l.to} onClick={() => setMenuAbierto(false)} className="noc-menu-item" style={{
-                      display: 'flex', alignItems: 'center', gap: 10, whiteSpace: 'nowrap', padding: '9px 14px', borderRadius: 8, textDecoration: 'none',
-                      fontSize: 15, fontWeight: 500, color: 'light-dark(oklch(0.300 0.012 265), oklch(0.85 0.006 265))',
-                    }}><l.Icon style={{ width: 18, height: 18, flex: '0 0 auto' }} />{l.label}</Link>
-                  ))}
+                  <NavLista menu={menuPara(user?.rol)} onElegir={() => setMenuAbierto(false)} />
                 </div>
               </>
             )}

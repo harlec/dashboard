@@ -1,23 +1,41 @@
 import {
-  BookOpenIcon, ChartBarIcon, Cog6ToothIcon, DocumentTextIcon, ExclamationTriangleIcon, GlobeAltIcon,
-  MapIcon, ScaleIcon, Squares2X2Icon, TruckIcon, ViewfinderCircleIcon,
+  ArchiveBoxIcon, BookOpenIcon, ChartBarIcon, Cog6ToothIcon, DocumentTextIcon, ExclamationTriangleIcon, GlobeAltIcon,
+  MapIcon, ScaleIcon, ShieldExclamationIcon, Squares2X2Icon, TruckIcon, ViewfinderCircleIcon, WrenchScrewdriverIcon,
 } from '@heroicons/react/24/outline'
 
-// Única lista de navegación de Sigma: la usan la barra principal, la de Bitácora y el Muro NOC.
+type Icono = typeof Squares2X2Icon
+export interface NavLink { to: string; label: string; Icon: Icono; soloTi?: boolean }
+export interface NavGrupo { label: string; Icon: Icono; hijos: NavLink[] }
+export type NavEntrada = NavLink | NavGrupo
+
+export const esGrupo = (e: NavEntrada): e is NavGrupo => 'hijos' in e
+
+// Única navegación de Sigma: la usan la barra principal, la de Bitácora y el Muro NOC.
 // Oficios: oculto del menú mientras se termina de probar.
-const NAV_LINKS = [
-  { to: '/',              label: 'Panel de control', Icon: Squares2X2Icon },
-  { to: '/vias',          label: 'Vías',             Icon: MapIcon },
-  { to: '/incidentes',    label: 'Incidentes',       Icon: ExclamationTriangleIcon },
-  { to: '/bitacora',      label: 'Bitácora',         Icon: BookOpenIcon, soloTi: true },
-  { to: '/reporte',       label: 'Reporte SLA',      Icon: ChartBarIcon },
-  { to: '/reportes',      label: 'Reportes',         Icon: DocumentTextIcon },
-  { to: '/transitos',     label: 'Tránsitos',        Icon: TruckIcon },
-  { to: '/discrepancias', label: 'Discrepancias',    Icon: ScaleIcon },
-  { to: '/ocr',           label: 'OCR Placas',       Icon: ViewfinderCircleIcon },
-  { to: '/red',           label: 'Red',              Icon: GlobeAltIcon },
-  { to: '/admin',         label: 'Admin',            Icon: Cog6ToothIcon },
+const NAV: NavEntrada[] = [
+  { to: '/', label: 'Panel de control', Icon: Squares2X2Icon },
+  { label: 'Operación', Icon: WrenchScrewdriverIcon, hijos: [
+    { to: '/vias',          label: 'Vías',          Icon: MapIcon },
+    { to: '/transitos',     label: 'Tránsitos',     Icon: TruckIcon },
+    { to: '/discrepancias', label: 'Discrepancias', Icon: ScaleIcon },
+    { to: '/ocr',           label: 'OCR Placas',    Icon: ViewfinderCircleIcon },
+    { to: '/red',           label: 'Red',           Icon: GlobeAltIcon },
+  ] },
+  { label: 'Incidencias', Icon: ShieldExclamationIcon, hijos: [
+    { to: '/incidentes', label: 'Incidentes',  Icon: ExclamationTriangleIcon },
+    { to: '/reporte',    label: 'Reporte SLA', Icon: ChartBarIcon },
+    { to: '/bitacora',   label: 'Bitácora',    Icon: BookOpenIcon, soloTi: true },
+  ] },
+  { to: '/inventario', label: 'Inventario', Icon: ArchiveBoxIcon },
+  { to: '/reportes',   label: 'Reportes',   Icon: DocumentTextIcon },
+  { to: '/admin',      label: 'Admin',      Icon: Cog6ToothIcon },
 ]
 
-export const linksPara = (rol?: string) =>
-  NAV_LINKS.filter(l => !l.soloTi || rol === 'admin' || rol === 'ti')
+export function menuPara(rol?: string): NavEntrada[] {
+  const visible = (l: NavLink) => !l.soloTi || rol === 'admin' || rol === 'ti'
+  return NAV.flatMap((e): NavEntrada[] => {
+    if (!esGrupo(e)) return visible(e) ? [e] : []
+    const hijos = e.hijos.filter(visible)
+    return hijos.length ? [{ ...e, hijos }] : []
+  })
+}

@@ -8,6 +8,7 @@ import {
   bitacoraApi, type Catalogos, type Filtros, type Pagina, type Reciente, type Registro, type Resumen,
 } from '../api/bitacora'
 import { detectar } from '../lib/bitacoraDeteccion'
+import { detectarTipo, MAX_SOLUCION, TIPOS, TIPO_INCIDENTE, tipoPorId } from '../lib/bitacoraTipos'
 import { BitacoraCatalogos } from './BitacoraCatalogos'
 
 const DURACIONES = [5, 15, 30, 60, 120]
@@ -63,7 +64,7 @@ export function Bitacora() {
         <header className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 style={{ fontSize: '1.9rem', fontWeight: 300, letterSpacing: '-0.02em', color: 'var(--tx)' }}>Bitácora</h1>
-            <p className="bit-note">registro de actividades del equipo de TI</p>
+            <p className="bit-note">incidentes, solicitudes, cambios y tareas del equipo de TI</p>
           </div>
           {esAdmin && (
             <div className="flex gap-2" role="tablist">
@@ -94,7 +95,7 @@ function TarjetasResumen({ r }: { r: Resumen | null }) {
   const frase = !r ? ' ' : r.hoy === 0 ? 'Aún sin registros hoy' : r.hoy < 3 ? 'Buen comienzo' : 'Buen ritmo'
   const items = [
     { eyebrow: 'Hoy', valor: r?.hoy ?? '–', nota: frase, color: 'light-dark(oklch(0.45 0.11 195), oklch(0.84 0.10 195))' },
-    { eyebrow: 'Esta semana', valor: r?.semana ?? '–', nota: 'actividades', color: 'light-dark(oklch(0.40 0.14 160), oklch(0.85 0.13 160))' },
+    { eyebrow: 'Esta semana', valor: r?.semana ?? '–', nota: 'registros', color: 'light-dark(oklch(0.40 0.14 160), oklch(0.85 0.13 160))' },
     { eyebrow: 'Tiempo dedicado', valor: r ? r.horasSemana : '–', nota: 'horas de la semana', color: 'light-dark(oklch(0.45 0.13 300), oklch(0.80 0.11 300))' },
   ]
   return (
@@ -110,12 +111,30 @@ function TarjetasResumen({ r }: { r: Resumen | null }) {
   )
 }
 
-// ── Registrar actividad ────────────────────────────────────
+// ── Tipo de registro (ITIL) ────────────────────────────────
+function SelectorTipo({ valor, onElegir }: { valor: number | null; onElegir: (id: number) => void }) {
+  return (
+    <div className="flex flex-wrap gap-2" role="group" aria-label="Tipo de registro">
+      {TIPOS.map(t => (
+        <button key={t.id} type="button" className="bit-chip" aria-pressed={valor === t.id} title={t.ayuda}
+          onClick={() => onElegir(t.id)}>{t.nombre}</button>
+      ))}
+    </div>
+  )
+}
+
+// ── Nuevo registro ─────────────────────────────────────────
 interface FormProps { cat: Catalogos; recientes: Reciente[]; onGuardado: () => void }
 
 function Formulario({ cat, recientes, onGuardado }: FormProps) {
   const [params] = useSearchParams()
   const txtRef = useRef<HTMLTextAreaElement>(null)
+  const solRef = useRef<HTMLTextAreaElement>(null)
+  const [tipo, setTipo] = useState<number | null>(null)
+  const [tocoTipo, setTocoTipo] = useState(false)
+  const [solucion, setSolucion] = useState('')
+  const [errTipo, setErrTipo] = useState('')
+  const [errSol, setErrSol] = useState('')
 
   const [desc, setDesc] = useState('')
   const [sedeIds, setSedeIds] = useState<number[]>([])
@@ -159,12 +178,18 @@ function Formulario({ cat, recientes, onGuardado }: FormProps) {
     if (!tocoCat && det.categoriaId != null) setCategoriaId(det.categoriaId)
   }, [det, tocoSede, tocoCat])
 
+  const tipoDet = useMemo(() => detectarTipo(desc), [desc])
+  useEffect(() => { if (!tocoTipo && tipoDet != null) { setTipo(tipoDet); setErrTipo('') } }, [tipoDet, tocoTipo])
+
+  const pideSolucion = tipo === TIPO_INCIDENTE && !enProceso
+
   const detectadoTxt = useMemo(() => {
     const sedes = det.sedeIds.map(id => cat.sedes.find(s => s.id === id)?.codigo).filter(Boolean)
     const c = cat.categorias.find(x => x.id === det.categoriaId)?.nombre
-    const partes = [...(sedes.length ? [sedes.join(', ')] : []), ...(c ? [c] : [])]
+    const t = tipoPorId(tipoDet)?.nombre
+    const partes = [...(t ? [t] : []), ...(sedes.length ? [sedes.join(', ')] : []), ...(c ? [c] : [])]
     return partes.length ? `Detectado: ${partes.join(' · ')}` : ''
-  }, [det, cat])
+  }, [det, tipoDet, cat])
 
   const toggleSede = (id: number) => {
     setTocoSede(true); setErrSede('')
@@ -175,6 +200,7 @@ function Formulario({ cat, recientes, onGuardado }: FormProps) {
     setDesc(r.descripcion); setSedeIds(r.sedeIds.filter(id => cat.sedes.some(s => s.id === id)))
     setCategoriaId(cat.categorias.some(c => c.id === r.categoriaId) ? r.categoriaId : null)
     setDuracion(r.duracionMin); setTocoSede(true); setTocoCat(true); setErrDesc(''); setErrSede('')
+    if (r.tipoItil != null) { setTipo(r.tipoItil); setTocoTipo(true); setErrTipo('') }
     txtRef.current?.focus()
   }
 
@@ -188,9 +214,15 @@ function Formulario({ cat, recientes, onGuardado }: FormProps) {
     setErrGeneral('')
     const sinDesc = desc.trim().length === 0
     const sinSede = sedeIds.length === 0
-    setErrDesc(sinDesc ? 'Escribe qué se hizo' : '')
+    const sinTipo = tipo == null
+    const sinSol = pideSolucion && !solucion.trim()
+    setErrDesc(sinDesc ? 'Escribe la descripción' : '')
+    setErrTipo(sinTipo ? 'Elige el tipo de registro' : '')
+    setErrSol(sinSol ? 'Escribe la solución aplicada, o marca “Sigue en proceso”' : '')
     setErrSede(sinSede ? 'Elige al menos una sede' : '')
     if (sinDesc) { txtRef.current?.focus(); return }
+    if (sinTipo) return
+    if (sinSol) { solRef.current?.focus(); return }
     if (sinSede) return
 
     setGuardando(true)
@@ -199,10 +231,12 @@ function Formulario({ cat, recientes, onGuardado }: FormProps) {
         descripcion: desc.trim(), sedeIds, fecha: fechaElegida(), categoriaId, responsableId,
         proveedorId, solicitante: solicitante.trim() || null, duracionMin: duracion,
         estado: enProceso ? 2 : 1, equipoRef: equipoRef.trim() || null,
+        tipoItil: tipo, solucion: solucion.trim() || null,
       })
       setToast(r.hoy >= 3 ? `Guardado. Van ${r.hoy} hoy` : 'Guardado')
       setTimeout(() => setToast(''), 2500)
       // Limpio y listo para el siguiente (la sede de la URL no se conserva)
+      setTipo(null); setTocoTipo(false); setSolucion('')
       setDesc(''); setSedeIds([]); setCategoriaId(null); setTocoSede(false); setTocoCat(false)
       setDuracion(null); setSolicitante(''); setProveedorId(null); setEnProceso(false); setEquipoRef('')
       onGuardado()
@@ -216,9 +250,16 @@ function Formulario({ cat, recientes, onGuardado }: FormProps) {
 
   return (
     <section className="bit-card" aria-labelledby="bit-reg-titulo">
-      <h2 id="bit-reg-titulo" className="bit-title mb-3">Registrar actividad</h2>
+      <h2 id="bit-reg-titulo" className="bit-title mb-3">Nuevo registro</h2>
 
-      <label htmlFor="bit-desc" className="sr-only">Descripción de la actividad</label>
+      <div className="mb-4">
+        <div className="bit-label">Tipo</div>
+        <SelectorTipo valor={tipo} onElegir={id => { setTipo(id); setTocoTipo(true); setErrTipo(''); setErrSol('') }} />
+        {tipo != null && <div className="bit-note mt-1">{tipoPorId(tipo)?.ayuda}</div>}
+        {errTipo && <div role="alert" className="bit-error">{errTipo}</div>}
+      </div>
+
+      <label htmlFor="bit-desc" className="bit-label">Descripción</label>
       <textarea id="bit-desc" ref={txtRef} rows={2} maxLength={500} autoFocus
         className="bit-field sigma-input" value={desc}
         placeholder="Disco lleno en vía 803 de Santa"
@@ -234,6 +275,23 @@ function Formulario({ cat, recientes, onGuardado }: FormProps) {
           <button type="button" className="bit-note underline" onClick={() => setEquipoRef('')}>quitar</button>
         </div>
       )}
+
+      <div className="mt-4">
+        <label htmlFor="bit-solucion" className="bit-label">
+          {enProceso ? 'Solución o avance (opcional)' : pideSolucion ? 'Solución aplicada (obligatoria)' : 'Solución aplicada (opcional)'}
+        </label>
+        <textarea id="bit-solucion" ref={solRef} rows={2} maxLength={MAX_SOLUCION} className="bit-field sigma-input" value={solucion}
+          placeholder="Qué se hizo para resolverlo"
+          onChange={e => { setSolucion(e.target.value); if (e.target.value.trim()) setErrSol('') }}
+          onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); guardar() } }}
+          aria-invalid={!!errSol} aria-describedby={errSol ? 'bit-err-sol' : undefined} />
+        {errSol && <div id="bit-err-sol" role="alert" className="bit-error">{errSol}</div>}
+        <label className="inline-flex items-center gap-2 bit-note mt-2 cursor-pointer">
+          <input type="checkbox" className="accent-brand w-4 h-4" checked={enProceso}
+            onChange={e => { setEnProceso(e.target.checked); setErrSol('') }} />
+          Sigue en proceso
+        </label>
+      </div>
 
       {recientes.length > 0 && (
         <div className="mt-4">
@@ -319,10 +377,6 @@ function Formulario({ cat, recientes, onGuardado }: FormProps) {
                 {cat.personal.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
               </select>
             </div>
-            <label className="flex items-center gap-2 bit-note sm:self-end pb-2 cursor-pointer">
-              <input type="checkbox" className="accent-brand w-4 h-4" checked={enProceso} onChange={e => setEnProceso(e.target.checked)} />
-              Sigue en proceso
-            </label>
           </div>
         )}
       </div>
@@ -341,7 +395,7 @@ function Formulario({ cat, recientes, onGuardado }: FormProps) {
   )
 }
 
-// ── Últimas actividades ────────────────────────────────────
+// ── Últimos registros ──────────────────────────────────────
 function Lista({ cat, version, onCambio }: { cat: Catalogos; version: number; onCambio: () => void }) {
   const [filtros, setFiltros] = useState<Filtros>({})
   const [q, setQ] = useState('')
@@ -352,6 +406,8 @@ function Lista({ cat, version, onCambio }: { cat: Catalogos; version: number; on
   const [borrando, setBorrando] = useState<number | null>(null)
   const [resolviendo, setResolviendo] = useState<number | null>(null)
   const [fechaSol, setFechaSol] = useState(ymd(new Date()))
+  const [textoSol, setTextoSol] = useState('')
+  const [errResolver, setErrResolver] = useState('')
 
   // La búsqueda por texto espera a que se deje de escribir
   useEffect(() => {
@@ -366,12 +422,17 @@ function Lista({ cat, version, onCambio }: { cat: Catalogos; version: number; on
   const setF = (patch: Partial<Filtros>) => { setFiltros(f => ({ ...f, ...patch })); setPage(1) }
   const totalPag = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1
 
+  const abrirResolver = (r: Registro) => {
+    setFechaSol(ymd(new Date())); setTextoSol(r.solucion ?? ''); setErrResolver(''); setResolviendo(r.id)
+  }
+
   const resolver = async (r: Registro) => {
+    if (r.tipoItil === TIPO_INCIDENTE && !textoSol.trim()) { setErrResolver('Escribe la solución aplicada al incidente'); return }
     try {
       // Hoy → el servidor usa el momento actual; otro día → mediodía de esa fecha
-      await bitacoraApi.resolver(r.id, fechaSol === ymd(new Date()) ? null : isoLocal(new Date(`${fechaSol}T12:00:00`)))
+      await bitacoraApi.resolver(r.id, fechaSol === ymd(new Date()) ? null : isoLocal(new Date(`${fechaSol}T12:00:00`)), textoSol.trim() || null)
       setResolviendo(null); onCambio()
-    } catch (e) { setErr((e as Error).message) }
+    } catch (e) { setErrResolver((e as Error).message) }
   }
 
   const eliminar = async (id: number) => {
@@ -382,15 +443,18 @@ function Lista({ cat, version, onCambio }: { cat: Catalogos; version: number; on
   return (
     <section className="bit-card" aria-labelledby="bit-lista-titulo">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-        <h2 id="bit-lista-titulo" className="bit-title">Últimas actividades</h2>
+        <h2 id="bit-lista-titulo" className="bit-title">Últimos registros</h2>
         <a className="bit-btn-sec" href={bitacoraApi.exportarUrl(filtros)} download>Exportar a Excel</a>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-6 gap-2 mb-3">
+      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-2 mb-3">
         <div><label className="bit-label" htmlFor="f-desde">Desde</label>
           <input id="f-desde" type="date" className="bit-input w-full" value={filtros.desde ?? ''} onChange={e => setF({ desde: e.target.value })} /></div>
         <div><label className="bit-label" htmlFor="f-hasta">Hasta</label>
           <input id="f-hasta" type="date" className="bit-input w-full" value={filtros.hasta ?? ''} onChange={e => setF({ hasta: e.target.value })} /></div>
+        <div><label className="bit-label" htmlFor="f-tipo">Tipo</label>
+          <select id="f-tipo" className="bit-select w-full" value={filtros.tipoItil ?? ''} onChange={e => setF({ tipoItil: e.target.value ? +e.target.value : '' })}>
+            <option value="">Todos</option>{TIPOS.map(t => <option key={t.id} value={t.id}>{t.nombre}</option>)}<option value="0">Sin clasificar</option></select></div>
         <div><label className="bit-label" htmlFor="f-sede">Sede</label>
           <select id="f-sede" className="bit-select w-full" value={filtros.sedeId ?? ''} onChange={e => setF({ sedeId: e.target.value ? +e.target.value : '' })}>
             <option value="">Todas</option>{cat.sedes.map(s => <option key={s.id} value={s.id}>{s.codigo}</option>)}</select></div>
@@ -405,14 +469,18 @@ function Lista({ cat, version, onCambio }: { cat: Catalogos; version: number; on
       </div>
 
       {err && <div role="alert" className="bit-error mb-2">{err}</div>}
-      {data && data.items.length === 0 && <div className="bit-note py-6 text-center">Sin actividades con esos filtros</div>}
+      {data && data.items.length === 0 && <div className="bit-note py-6 text-center">Sin registros con esos filtros</div>}
 
       <div>
         {data?.items.map(r => (
-          <div key={r.id} className="bit-row">
+          <div key={r.id} className="bit-row flex-wrap">
             <span className="bit-dot" style={{ background: colorCategoria(r.categoria) }} aria-hidden />
             <div className="min-w-0 flex-1">
-              <div style={{ color: 'var(--tx)', fontSize: '.98rem', overflowWrap: 'anywhere' }}>{r.descripcion}</div>
+              <div style={{ color: 'var(--tx)', fontSize: '.98rem', overflowWrap: 'anywhere' }}>
+                <span className="bit-tag mr-2" style={{ color: tipoPorId(r.tipoItil)?.color }}>{tipoPorId(r.tipoItil)?.nombre ?? 'Sin clasificar'}</span>
+                {r.descripcion}
+              </div>
+              {r.solucion && <div className="bit-note mt-1" style={{ overflowWrap: 'anywhere', whiteSpace: 'pre-line' }}><strong>Solución:</strong> {r.solucion}</div>}
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 bit-note">
                 <span>{fechaCorta(r.fecha)}</span>
                 <span>{r.categoria}</span>
@@ -429,19 +497,8 @@ function Lista({ cat, version, onCambio }: { cat: Catalogos; version: number; on
               {r.sedes.map(s => <span key={s.id} className="bit-tag">{s.codigo}</span>)}
             </div>
             <div className="w-14 text-right bit-note shrink-0">{duracionTxt(r.duracionMin)}</div>
-            {r.estado === 2 && (
-              <div className="flex items-center gap-1 shrink-0">
-                {resolviendo === r.id ? (
-                  <>
-                    <input type="date" aria-label="Fecha de solución" className="bit-input" min={r.fecha.slice(0, 10)} max={ymd(new Date())}
-                      value={fechaSol} onChange={e => setFechaSol(e.target.value)} />
-                    <button className="bit-btn-sec" onClick={() => resolver(r)}>Confirmar</button>
-                    <button className="bit-btn-sec" onClick={() => setResolviendo(null)}>Cancelar</button>
-                  </>
-                ) : (
-                  <button className="bit-btn-sec" onClick={() => { setFechaSol(ymd(new Date())); setResolviendo(r.id) }}>Resolver</button>
-                )}
-              </div>
+            {r.estado === 2 && resolviendo !== r.id && (
+              <button className="bit-btn-sec shrink-0" onClick={() => abrirResolver(r)}>Resolver</button>
             )}
             {r.puedeEditar && (
               <div className="flex gap-1 shrink-0">
@@ -458,6 +515,20 @@ function Lista({ cat, version, onCambio }: { cat: Catalogos; version: number; on
                 )}
               </div>
             )}
+            {resolviendo === r.id && (
+              <div className="w-full">
+                <label className="bit-label" htmlFor={`res-${r.id}`}>Solución aplicada{r.tipoItil === TIPO_INCIDENTE ? ' (obligatoria)' : ' (opcional)'}</label>
+                <textarea id={`res-${r.id}`} rows={2} maxLength={MAX_SOLUCION} autoFocus className="bit-field sigma-input"
+                  value={textoSol} onChange={e => { setTextoSol(e.target.value); setErrResolver('') }} />
+                {errResolver && <div role="alert" className="bit-error">{errResolver}</div>}
+                <div className="flex flex-wrap items-center justify-end gap-2 mt-2">
+                  <input type="date" aria-label="Fecha de solución" className="bit-input" min={r.fecha.slice(0, 10)} max={ymd(new Date())}
+                    value={fechaSol} onChange={e => setFechaSol(e.target.value)} />
+                  <button className="bit-btn-sec" onClick={() => resolver(r)}>Confirmar</button>
+                  <button className="bit-btn-sec" onClick={() => setResolviendo(null)}>Cancelar</button>
+                </div>
+              </div>
+            )}
           </div>
         ))}
       </div>
@@ -465,7 +536,7 @@ function Lista({ cat, version, onCambio }: { cat: Catalogos; version: number; on
       {data && data.total > PAGE_SIZE && (
         <div className="flex items-center justify-between mt-3">
           <button className="bit-btn-sec" disabled={page <= 1} onClick={() => setPage(p => p - 1)}><ChevronLeftIcon className="w-4 h-4 inline-block align-[-3px]" /> Anterior</button>
-          <span className="bit-note">Página {page} de {totalPag} · {data.total} actividades</span>
+          <span className="bit-note">Página {page} de {totalPag} · {data.total} registros</span>
           <button className="bit-btn-sec" disabled={page >= totalPag} onClick={() => setPage(p => p + 1)}>Siguiente <ChevronRightIcon className="w-4 h-4 inline-block align-[-3px]" /></button>
         </div>
       )}
@@ -475,9 +546,11 @@ function Lista({ cat, version, onCambio }: { cat: Catalogos; version: number; on
   )
 }
 
-// ── Editar una actividad ───────────────────────────────────
+// ── Editar un registro ─────────────────────────────────────
 function EditarModal({ r, cat, onClose, onGuardado }: { r: Registro; cat: Catalogos; onClose: () => void; onGuardado: () => void }) {
   const [desc, setDesc] = useState(r.descripcion)
+  const [tipo, setTipo] = useState<number | null>(r.tipoItil)
+  const [solucion, setSolucion] = useState(r.solucion ?? '')
   const [sedeIds, setSedeIds] = useState(r.sedes.map(s => s.id))
   const [categoriaId, setCategoriaId] = useState(r.categoriaId)
   const [responsableId, setResponsableId] = useState(r.responsableId)
@@ -497,7 +570,8 @@ function EditarModal({ r, cat, onClose, onGuardado }: { r: Registro; cat: Catalo
   }, [onClose])
 
   const guardar = async () => {
-    if (!desc.trim()) { setErr('Escribe qué se hizo'); return }
+    if (!desc.trim()) { setErr('Escribe la descripción'); return }
+    if (tipo === TIPO_INCIDENTE && !enProceso && !solucion.trim()) { setErr('Escribe la solución aplicada, o marca “Sigue en proceso”'); return }
     if (sedeIds.length === 0) { setErr('Elige al menos una sede'); return }
     setGuardando(true)
     try {
@@ -506,6 +580,7 @@ function EditarModal({ r, cat, onClose, onGuardado }: { r: Registro; cat: Catalo
       await bitacoraApi.editar(r.id, {
         descripcion: desc.trim(), sedeIds, fecha: fechaIso, categoriaId, responsableId, proveedorId,
         solicitante: solicitante.trim() || null, duracionMin: duracion, estado: enProceso ? 2 : 1, equipoRef: r.equipoRef,
+        tipoItil: tipo, solucion: solucion.trim(),     // '' borra; null conservaría la anterior
         // Solo si sigue "Hecho": si no cambió el día se conserva el original; si se está cerrando ahora, hoy
         fechaSolucion: enProceso ? null
           : r.fechaSolucion && fechaSolucion === r.fechaSolucion.slice(0, 10) ? r.fechaSolucion.slice(0, 19)
@@ -518,11 +593,16 @@ function EditarModal({ r, cat, onClose, onGuardado }: { r: Registro; cat: Catalo
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 flex items-start sm:items-center justify-center p-3 overflow-y-auto"
-      role="dialog" aria-modal="true" aria-label="Editar actividad" onClick={onClose}>
+      role="dialog" aria-modal="true" aria-label="Editar registro" onClick={onClose}>
       <div className="bit-card w-full max-w-xl" style={{ background: 'var(--panel-b)' }} onClick={e => e.stopPropagation()}>
-        <h2 className="bit-title mb-3">Editar actividad</h2>
+        <h2 className="bit-title mb-3">Editar registro</h2>
+        <div className="bit-label">Tipo</div>
+        <div className="mb-3"><SelectorTipo valor={tipo} onElegir={setTipo} /></div>
         <label className="bit-label" htmlFor="ed-desc">Descripción</label>
         <textarea id="ed-desc" rows={3} maxLength={500} className="bit-field sigma-input" value={desc} onChange={e => setDesc(e.target.value)} />
+
+        <label className="bit-label mt-3" htmlFor="ed-solucion">Solución aplicada</label>
+        <textarea id="ed-solucion" rows={3} maxLength={MAX_SOLUCION} className="bit-field sigma-input" value={solucion} onChange={e => setSolucion(e.target.value)} />
 
         <div className="bit-label mt-3">Sedes</div>
         <div className="flex flex-wrap gap-2">

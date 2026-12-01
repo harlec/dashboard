@@ -12,6 +12,7 @@ export interface Catalogos {
 }
 export interface Registro {
   id: number; fecha: string; descripcion: string
+  tipoItil: number | null; solucion: string | null
   categoriaId: number; categoria: string; responsableId: number; responsable: string
   proveedorId: number | null; proveedor: string | null; solicitante: string | null
   duracionMin: number | null; estado: number; equipoRef: string | null; fechaSolucion: string | null
@@ -22,14 +23,14 @@ export interface Resumen {
   hoy: number; semana: number; minutosSemana: number; horasSemana: number
   porSede: { nombre: string; total: number }[]; porCategoria: { nombre: string; total: number }[]; porResponsable: { nombre: string; total: number }[]
 }
-export interface Reciente { descripcion: string; categoriaId: number; categoria: string; duracionMin: number | null; sedeIds: number[] }
+export interface Reciente { descripcion: string; tipoItil: number | null; categoriaId: number; categoria: string; duracionMin: number | null; sedeIds: number[] }
 export interface RegistroInput {
   descripcion: string; sedeIds: number[]; fecha?: string | null; categoriaId?: number | null; responsableId?: number | null
   proveedorId?: number | null; solicitante?: string | null; duracionMin?: number | null; estado?: number | null; equipoRef?: string | null
-  fechaSolucion?: string | null
+  fechaSolucion?: string | null; tipoItil?: number | null; solucion?: string | null
 }
 export interface Filtros {
-  desde?: string; hasta?: string; sedeId?: number | ''; categoriaId?: number | ''; responsableId?: number | ''; q?: string
+  desde?: string; hasta?: string; sedeId?: number | ''; categoriaId?: number | ''; responsableId?: number | ''; q?: string; tipoItil?: number | ''
 }
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
@@ -58,7 +59,7 @@ export const bitacoraApi = {
   exportarUrl: (f: Filtros) => `${BASE}/exportar?${qs(f)}`,
   crear:     (r: RegistroInput) => req<{ id: number; hoy: number }>('', { method: 'POST', body: JSON.stringify(r) }),
   editar:    (id: number, r: RegistroInput) => req<{ id: number }>(`/${id}`, { method: 'PUT', body: JSON.stringify(r) }),
-  resolver:  (id: number, fecha?: string | null) => req<{ id: number }>(`/${id}/resolver`, { method: 'POST', body: JSON.stringify({ fecha: fecha ?? null }) }),
+  resolver:  (id: number, fecha?: string | null, solucion?: string | null) => req<{ id: number }>(`/${id}/resolver`, { method: 'POST', body: JSON.stringify({ fecha: fecha ?? null, solucion: solucion ?? null }) }),
   eliminar:  (id: number) => req<void>(`/${id}`, { method: 'DELETE' }),
   admin: {
     lista:     (cat: string) => req<Record<string, unknown>[]>(`/admin/${cat}`),

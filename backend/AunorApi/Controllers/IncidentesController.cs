@@ -167,6 +167,66 @@ public class IncidentesController(AppDbContext db, ReportePdfService pdf) : Cont
         return Ok(new { total, page, pageSize, items });
     }
 
+    // Historial agrupado por vía. Se pagina por grupo, para que un grupo nunca quede partido
+    // entre dos páginas (y se pueda etiquetar entero).
+    [HttpGet("agrupados")]
+    public async Task<IActionResult> Agrupados(
+        [FromQuery] int     dias         = 7,
+        [FromQuery] string? estacion     = null,
+        [FromQuery] bool    soloAbiertos = false,
+        [FromQuery] int     page         = 1,
+        [FromQuery] int     pageSize     = 20)
+    {
+        dias = Math.Clamp(dias, 1, 90);
+        pageSize = Math.Clamp(pageSize, 1, 100);
+        var desde = DateTime.Now.AddDays(-dias);
+
+        var q = db.Incidentes.Where(i => i.Inicio >= desde);
+        if (!string.IsNullOrEmpty(estacion)) q = q.Where(i => i.Equipo.Via.Estacion.Nombre == estacion);
+        if (soloAbiertos)                    q = q.Where(i => i.Fin == null);
+
+        var filas = await q
+            .Select(i => new IncidenteAgrupador.Fila(i.Id, i.EquipoId, i.Equipo.ViaId, i.Inicio))
+            .ToListAsync();
+        var totales = await db.Equipos
+            .Where(e => e.Activo && e.Monitorear)
+            .GroupBy(e => e.ViaId)
+            .Select(g => new { ViaId = g.Key, Total = g.Count() })
+            .ToDictionaryAsync(x => x.ViaId, x => x.Total);
+
+        var grupos = IncidenteAgrupador.Agrupar(filas, totales);
+        var paginas = Math.Max(1, (int)Math.Ceiling(grupos.Count / (double)pageSize));
+        page = Math.Clamp(page, 1, paginas);
+        var pagina = grupos.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+
+        var ids = pagina.SelectMany(g => g.Filas.Select(f => f.Id)).ToList();
+        var detalle = await db.Incidentes
+            .Where(i => ids.Contains(i.Id))
+            .Select(i => new {
+                i.Id, i.EquipoId,
+                EquipoNombre = i.Equipo.Nombre,
+                Estacion     = i.Equipo.Via.Estacion.Nombre,
+                Via          = i.Equipo.Via.Numero,
+                i.Inicio, i.Fin, i.DuracionMin, i.Tipo, i.Motivo, i.DetalleEstado,
+            })
+            .ToDictionaryAsync(i => i.Id);
+
+        var items = pagina.Select(g =>
+        {
+            var hijos = g.Filas.Select(f => detalle[f.Id])
+                .OrderBy(i => i.EquipoNombre)
+                .Select(i => new IncidenteDto(
+                    i.Id, i.EquipoId, i.EquipoNombre, i.Estacion, i.Via,
+                    i.Inicio, i.Fin, i.DuracionMin, i.Tipo, i.Motivo,
+                    i.DetalleEstado, PingWorkerService.InterpretarDetalle(i.DetalleEstado)))
+                .ToList();
+            return new IncidenteGrupoDto($"{g.ViaId}-{g.Filas[0].Id}", hijos[0].Estacion, hijos[0].Via,
+                g.Equipos, g.EquiposTotal, g.ViaCompleta, hijos);
+        }).ToList();
+
+        return Ok(new { totalGrupos = grupos.Count, totalIncidentes = filas.Count, page, paginas, grupos = items });
+    }
+
     [HttpGet("{id}/detalle")]
     public async Task<IActionResult> Detalle(int id)
     {

@@ -1,11 +1,11 @@
-import { CheckIcon } from '@heroicons/react/24/outline'
 import { useEffect, useState, useCallback, useMemo } from 'react'
-import { api, type IncidenteItem, type IncidenteResumen, type IncidenteTipo } from '../api/client'
+import { api, type IncidenteResumen, type IncidenteTipo } from '../api/client'
+import { HistorialIncidentes } from '../components/HistorialIncidentes'
 import { useAuth } from '../hooks/useAuth'
 import { FormModal, Field, Select, Input } from '../components/admin/FormModal'
 import { TIPO_LABELS } from '../lib/incidentes'
 import { ESTACION_COLOR } from '../lib/theme'
-import { ScaledStage } from '../components/ScaledStage'
+import { ScaledPage } from '../components/ScaledStage'
 import { WallTopbar } from '../components/WallTopbar'
 import { Panel } from '../components/Panel'
 
@@ -36,7 +36,6 @@ export function Incidentes() {
   const isAdmin = user?.rol === 'admin'
   const [dias,     setDias]     = useState<1 | 7 | 30>(7)
   const [resumen,  setResumen]  = useState<IncidenteResumen | null>(null)
-  const [items,    setItems]    = useState<IncidenteItem[]>([])
   const [estacion, setEstacion] = useState('')
   const [solo,     setSolo]     = useState(false)
 
@@ -45,31 +44,27 @@ export function Incidentes() {
   const [tagTipo,   setTagTipo]   = useState<IncidenteTipo>('Mantenimiento')
   const [tagMotivo, setTagMotivo] = useState('')
   const [tagging,   setTagging]   = useState(false)
+  const [version,   setVersion]   = useState(0)      // recarga el historial tras etiquetar
 
   const loadResumen = useCallback(async () => {
     try { setResumen(await api.incidentesResumen(dias)) } catch { /* mantiene último dato bueno */ }
   }, [dias])
 
-  const loadLista = useCallback(async () => {
-    const desde = new Date(Date.now() - dias * 86_400_000).toISOString()
-    try {
-      const r = await api.incidentes({ page: 1, pageSize: 8, soloAbiertos: solo || undefined, estacion: estacion || undefined, desde })
-      setItems(r.items)
-    } catch { /* mantiene último dato bueno */ }
-  }, [dias, solo, estacion])
-
-  useEffect(() => { loadResumen(); loadLista() }, [loadResumen, loadLista])
+  useEffect(() => { loadResumen() }, [loadResumen])
   useEffect(() => {
-    const t = setInterval(() => { loadResumen(); loadLista() }, 30_000)
+    const t = setInterval(() => { loadResumen(); setVersion(v => v + 1) }, 30_000)
     return () => clearInterval(t)
-  }, [loadResumen, loadLista])
+  }, [loadResumen])
+
+  // Al cambiar los filtros se descarta la selección: no se etiqueta lo que ya no se ve
+  useEffect(() => { setSelected(new Set()) }, [dias, estacion, solo])
 
   const guardarEtiqueta = async () => {
     setTagging(true)
     try {
       await api.etiquetarIncidentes(Array.from(selected), tagTipo, tagMotivo || undefined)
       setSelected(new Set()); setTagModal(false); setTagMotivo('')
-      await loadLista()
+      setVersion(v => v + 1)
     } catch (e) { console.error(e) }
     finally { setTagging(false) }
   }
@@ -165,7 +160,7 @@ export function Incidentes() {
   } : { share: '—', titulo: 'Sin ráfagas en el período', detalle: 'ninguna caída simultánea en ≥3 estaciones' }
 
   return (
-    <ScaledStage>
+    <ScaledPage>
       <WallTopbar activo="Incidentes" />
 
       {/* ── Título ─────────────────────────────────────────── */}
@@ -339,11 +334,11 @@ export function Incidentes() {
       </div>
 
       {/* ── Historial ──────────────────────────────────────── */}
-      <Panel style={{ flex: '1 1 auto', minHeight: 0, padding: '15px 24px' }}>
+      <Panel style={{ flex: '0 0 auto', padding: '15px 24px' }}>
         <div style={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 13 }}>
             <div style={{ fontSize: 19, fontWeight: 600 }}>Historial</div>
-            <div style={{ fontSize: 14, fontWeight: 500, fontVariantNumeric: 'tabular-nums', color: 'var(--tx-dim)' }}>últimos primero</div>
+            <div style={{ fontSize: 14, fontWeight: 500, color: 'var(--tx-dim)' }}>últimos primero · las caídas simultáneas de una vía van agrupadas</div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <select value={estacion} onChange={e => setEstacion(e.target.value)} style={{
@@ -371,42 +366,8 @@ export function Incidentes() {
           </div>
         </div>
 
-        <div style={{ flex: '0 0 auto', display: 'grid', gridTemplateColumns: '34px 1.25fr 0.9fr 60px 1.15fr 1.15fr 88px 92px 2fr', gap: 12, padding: '11px 0 8px', fontSize: 13, fontWeight: 600, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--tx-dim)', borderBottom: '1px solid rgb(var(--ov) / 0.07)' }}>
-          <div /><div>Equipo</div><div>Estación</div><div>Vía</div><div>Inicio</div><div>Fin</div><div>Duración</div><div>Tipo</div><div>Causa</div>
-        </div>
-
-        <div style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', justifyContent: 'space-around' }}>
-          {items.length === 0
-            ? <div style={{ color: gris, fontSize: 14, textAlign: 'center' }}>Sin incidentes en el período</div>
-            : items.map(inc => {
-              const marcado = selected.has(inc.id)
-              const real = inc.tipo === 'Real'
-              const activo = !inc.fin
-              return (
-                <div key={inc.id} onClick={() => setSelected(s => {
-                  const n = new Set(s); n.has(inc.id) ? n.delete(inc.id) : n.add(inc.id); return n
-                })} style={{ display: 'grid', gridTemplateColumns: '34px 1.25fr 0.9fr 60px 1.15fr 1.15fr 88px 92px 2fr', gap: 12, alignItems: 'center', cursor: 'pointer', fontSize: 15, fontVariantNumeric: 'tabular-nums' }}>
-                  <div style={{
-                    width: 19, height: 19, borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 700,
-                    color: 'light-dark(oklch(0.973 0.028 200), oklch(0.18 0.04 200))', background: marcado ? 'light-dark(oklch(0.510 0.121 200), oklch(0.80 0.11 200))' : 'transparent',
-                    boxShadow: marcado ? 'none' : 'inset 0 0 0 1px light-dark(oklch(0.894 0.010 265), oklch(0.40 0.015 265))',
-                  }}>{marcado ? <CheckIcon style={{ width: 14, height: 14, strokeWidth: 3 }} /> : null}</div>
-                  <div style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600 }}>{inc.equipoNombre}</div>
-                  <div style={{ fontWeight: 600, color: COLORS[inc.estacion] ?? gris }}>{inc.estacion}</div>
-                  <div style={{ color: 'var(--tx-muted)' }}>{inc.via}</div>
-                  <div style={{ color: 'var(--tx-muted)' }}>{fmt(inc.inicio)}</div>
-                  <div style={{ color: 'var(--tx-muted)' }}>{fmt(inc.fin)}</div>
-                  <div style={{ fontWeight: 600, color: activo ? 'light-dark(oklch(0.477 0.143 62), oklch(0.86 0.13 62))' : 'var(--tx-2)' }}>{dur(inc.duracionMin)}</div>
-                  <div><span style={{
-                    padding: '3px 10px', borderRadius: 8, fontSize: 13, fontWeight: 600,
-                    color: real ? 'light-dark(oklch(0.477 0.143 22), oklch(0.86 0.13 22))' : 'var(--tx-muted)',
-                    background: real ? 'light-dark(oklch(0.702 0.143 22 / 0.28), oklch(0.45 0.13 22 / 0.28))' : 'rgb(var(--s3) / 0.45)',
-                  }}>{TIPO_LABELS[inc.tipo]}</span></div>
-                  <div style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 14, color: 'var(--tx-muted)' }} title={inc.causa ?? ''}>{inc.causa ?? '—'}</div>
-                </div>
-              )
-            })}
-        </div>
+        <HistorialIncidentes dias={dias} estacion={estacion} soloAbiertos={solo} version={version}
+          puedeEtiquetar={isAdmin} selected={selected} setSelected={setSelected} />
       </Panel>
 
       <FormModal title={`Etiquetar ${selected.size} incidente(s)`}
@@ -423,6 +384,6 @@ export function Incidentes() {
             placeholder="Ej: Reinicio forzado por jefe de plaza, mantenimiento programado…" />
         </Field>
       </FormModal>
-    </ScaledStage>
+    </ScaledPage>
   )
 }

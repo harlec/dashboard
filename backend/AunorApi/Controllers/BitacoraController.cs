@@ -20,7 +20,7 @@ public class BitacoraController(AppDbContext db, AuditService audit) : Controlle
     bool EsAdmin  => User.IsInRole("admin");
 
     // ─────────────────────────── Lista / filtros ───────────────────────────
-    IQueryable<BitRegistro> Filtrar(DateTime? desde, DateTime? hasta, int? sedeId, int? categoriaId, int? responsableId, string? q)
+    IQueryable<BitRegistro> Filtrar(DateTime? desde, DateTime? hasta, int? sedeId, int? categoriaId, int? responsableId, string? q, int? tipoItil = null)
     {
         var r = db.BitRegistros.AsNoTracking().Where(x => !x.Eliminado && x.Tipo == 1);
         if (desde is { } d) r = r.Where(x => x.FechaActividad >= d.Date);
@@ -28,13 +28,16 @@ public class BitacoraController(AppDbContext db, AuditService audit) : Controlle
         if (sedeId is { } s) r = r.Where(x => x.Sedes.Any(rs => rs.SedeId == s));
         if (categoriaId is { } c) r = r.Where(x => x.CategoriaId == c);
         if (responsableId is { } p) r = r.Where(x => x.ResponsableId == p);
-        if (!string.IsNullOrWhiteSpace(q)) { var t = q.Trim(); r = r.Where(x => x.Descripcion.Contains(t)); }
+        if (!string.IsNullOrWhiteSpace(q)) { var t = q.Trim(); r = r.Where(x => x.Descripcion.Contains(t) || (x.Solucion != null && x.Solucion.Contains(t))); }
+        // tipoItil: 1..5; 0 = sin clasificar
+        if (tipoItil is 0) r = r.Where(x => x.TipoItil == null);
+        else if (tipoItil is { } ti) r = r.Where(x => x.TipoItil == ti);
         return r;
     }
 
     object Proyectar(BitRegistro x, DateTime ahora) => new
     {
-        x.Id, fecha = x.FechaActividad, x.Descripcion,
+        x.Id, fecha = x.FechaActividad, x.Descripcion, x.TipoItil, x.Solucion,
         x.CategoriaId, categoria = x.Categoria.Nombre,
         x.ResponsableId, responsable = x.Responsable.Nombre,
         x.ProveedorId, proveedor = x.Proveedor != null ? x.Proveedor.Nombre : null,
@@ -48,10 +51,10 @@ public class BitacoraController(AppDbContext db, AuditService audit) : Controlle
     public async Task<IActionResult> Lista(
         [FromQuery] DateTime? desde, [FromQuery] DateTime? hasta, [FromQuery] int? sedeId,
         [FromQuery] int? categoriaId, [FromQuery] int? responsableId, [FromQuery] string? q,
-        [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
+        [FromQuery] int page = 1, [FromQuery] int pageSize = 20, [FromQuery] int? tipoItil = null)
     {
         page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 100);
-        var query = Filtrar(desde, hasta, sedeId, categoriaId, responsableId, q);
+        var query = Filtrar(desde, hasta, sedeId, categoriaId, responsableId, q, tipoItil);
         var total = await query.CountAsync();
         var filas = await query
             .Include(x => x.Categoria).Include(x => x.Responsable).Include(x => x.Proveedor)
@@ -66,7 +69,7 @@ public class BitacoraController(AppDbContext db, AuditService audit) : Controlle
     // Devuelve el error de validación (400) o null si todo es válido. Completa los valores por defecto.
     async Task<(IActionResult? Error, int CategoriaId, int ResponsableId, List<int> SedeIds)> Resolver(BitRegistroRequest r, DateTime ahora)
     {
-        var errores = BitacoraReglas.Validar(new(r.Descripcion, r.SedeIds, r.Fecha, r.DuracionMin, r.Solicitante, r.EquipoRef, r.Estado, r.FechaSolucion), ahora);
+        var errores = BitacoraReglas.Validar(new(r.Descripcion, r.SedeIds, r.Fecha, r.DuracionMin, r.Solicitante, r.EquipoRef, r.Estado, r.FechaSolucion, r.TipoItil, r.Solucion), ahora);
         if (errores.Count > 0) return (BadRequest(new { error = errores[0], errores }), 0, 0, []);
 
         var sedeIds = r.SedeIds!.Distinct().ToList();
@@ -108,6 +111,7 @@ public class BitacoraController(AppDbContext db, AuditService audit) : Controlle
             Tipo = 1,
             FechaActividad = BitacoraReglas.FechaPorDefecto(r.Fecha, ahora),
             Descripcion = r.Descripcion!.Trim(),
+            TipoItil = r.TipoItil, Solucion = Limpio(r.Solucion),
             CategoriaId = categoriaId, ResponsableId = responsableId,
             ProveedorId = r.ProveedorId, Solicitante = Limpio(r.Solicitante),
             DuracionMin = r.DuracionMin, Estado = BitacoraReglas.EstadoPorDefecto(r.Estado),
@@ -135,9 +139,12 @@ public class BitacoraController(AppDbContext db, AuditService audit) : Controlle
         if (!BitacoraReglas.PuedeEditar(reg.CreadoPorUsuarioId, reg.CreadoEn, UsuarioId, EsAdmin, ahora))
             return StatusCode(403, new { error = "Solo puedes editar tus registros hasta 7 días después" });
 
+        // Se valida con el tipo y el estado que quedarán guardados
+        r = r with { TipoItil = r.TipoItil ?? reg.TipoItil, Estado = r.Estado ?? reg.Estado, Solucion = r.Solucion ?? reg.Solucion };
         var (error, categoriaId, responsableId, sedeIds) = await Resolver(r, ahora);
         if (error is not null) return error;
 
+        reg.TipoItil = r.TipoItil; reg.Solucion = Limpio(r.Solucion);
         reg.Descripcion = r.Descripcion!.Trim();
         reg.FechaActividad = BitacoraReglas.FechaPorDefecto(r.Fecha, reg.FechaActividad);
         reg.CategoriaId = categoriaId; reg.ResponsableId = responsableId;
@@ -156,7 +163,7 @@ public class BitacoraController(AppDbContext db, AuditService audit) : Controlle
         return Ok(new { reg.Id });
     }
 
-    // POST api/bitacora/{id}/resolver { fecha? } — cierra una actividad "En proceso", aunque sea otro día.
+    // POST api/bitacora/{id}/resolver { fecha?, solucion? } — cierra una actividad "En proceso", aunque sea otro día.
     // Cualquier usuario de TI puede cerrarla (es un cambio de estado, queda en la auditoría).
     [HttpPost("{id:int}/resolver")]
     public async Task<IActionResult> Resolver(int id, [FromBody] BitResolverRequest? r)
@@ -167,6 +174,10 @@ public class BitacoraController(AppDbContext db, AuditService audit) : Controlle
         var fecha = r?.Fecha ?? ahora;
         if (fecha > ahora.AddMinutes(5)) return BadRequest(new { error = "La fecha de solución no puede ser futura" });
         if (fecha.Date < reg.FechaActividad.Date) return BadRequest(new { error = "La solución no puede ser anterior a la actividad" });
+        var solucion = Limpio(r?.Solucion) ?? reg.Solucion;
+        if (BitacoraReglas.ErrorSolucion(reg.TipoItil, BitacoraReglas.EstadoHecho, solucion) is { } errSol)
+            return BadRequest(new { error = errSol });
+        reg.Solucion = solucion;
         reg.Estado = BitacoraReglas.EstadoHecho; reg.FechaSolucion = fecha; reg.ModificadoEn = ahora;
         await db.SaveChangesAsync();
         await audit.RegistrarAsync("BITACORA_RESUELTA", $"bitacora:{id}", $"solución {fecha:yyyy-MM-dd HH:mm}");
@@ -230,7 +241,7 @@ public class BitacoraController(AppDbContext db, AuditService audit) : Controlle
             .OrderByDescending(x => x.CreadoEn).Take(60)
             .Select(x => new
             {
-                x.Descripcion, x.CategoriaId, categoria = x.Categoria.Nombre, x.DuracionMin,
+                x.Descripcion, x.TipoItil, x.CategoriaId, categoria = x.Categoria.Nombre, x.DuracionMin,
                 sedeIds = x.Sedes.Select(s => s.SedeId).ToList(),
             }).ToListAsync();
         return Ok(filas.GroupBy(f => f.Descripcion).Select(g => g.First()).Take(3));
@@ -256,9 +267,9 @@ public class BitacoraController(AppDbContext db, AuditService audit) : Controlle
     [HttpGet("exportar")]
     public async Task<IActionResult> Exportar(
         [FromQuery] DateTime? desde, [FromQuery] DateTime? hasta, [FromQuery] int? sedeId,
-        [FromQuery] int? categoriaId, [FromQuery] int? responsableId, [FromQuery] string? q)
+        [FromQuery] int? categoriaId, [FromQuery] int? responsableId, [FromQuery] string? q, [FromQuery] int? tipoItil = null)
     {
-        var filas = await Filtrar(desde, hasta, sedeId, categoriaId, responsableId, q)
+        var filas = await Filtrar(desde, hasta, sedeId, categoriaId, responsableId, q, tipoItil)
             .Include(x => x.Categoria).Include(x => x.Responsable).Include(x => x.Proveedor)
             .Include(x => x.Sedes).ThenInclude(s => s.Sede)
             .OrderByDescending(x => x.FechaActividad).ThenByDescending(x => x.Id)
@@ -266,7 +277,7 @@ public class BitacoraController(AppDbContext db, AuditService audit) : Controlle
 
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("Bitácora");
-        string[] cab = ["Fecha", "Sedes", "Categoría", "Descripción", "Responsable", "Proveedor", "Solicitante", "Duración (min)", "Estado", "Fecha solución"];
+        string[] cab = ["Fecha", "Sedes", "Categoría", "Descripción", "Responsable", "Proveedor", "Solicitante", "Duración (min)", "Estado", "Fecha solución", "Tipo", "Solución aplicada"];
         for (var i = 0; i < cab.Length; i++) ws.Cell(1, i + 1).Value = cab[i];
         var head = ws.Range(1, 1, 1, cab.Length);
         head.Style.Font.Bold = true; head.Style.Fill.BackgroundColor = XLColor.FromHtml("#1F4E5F"); head.Style.Font.FontColor = XLColor.White;
@@ -284,10 +295,13 @@ public class BitacoraController(AppDbContext db, AuditService audit) : Controlle
             if (f.DuracionMin is { } d) ws.Cell(row, 8).Value = d;
             ws.Cell(row, 9).Value = f.Estado == BitacoraReglas.EstadoEnProceso ? "En proceso" : "Hecho";
             if (f.FechaSolucion is { } fs) { ws.Cell(row, 10).Value = fs; ws.Cell(row, 10).Style.DateFormat.Format = "dd/MM/yyyy"; }
+            ws.Cell(row, 11).Value = BitacoraReglas.NombreTipo(f.TipoItil);
+            ws.Cell(row, 12).Value = f.Solucion ?? "";
         }
         ws.SheetView.FreezeRows(1);
         ws.Columns().AdjustToContents(1, 1, 60);
         ws.Column(4).Width = 70; ws.Column(4).Style.Alignment.WrapText = true;
+        ws.Column(12).Width = 70; ws.Column(12).Style.Alignment.WrapText = true;
 
         using var ms = new MemoryStream();
         wb.SaveAs(ms);

@@ -396,3 +396,79 @@ public class BitacoraSolucionTests
         Assert.IsType<NotFoundResult>(await c.Resolver(999, null));
     }
 }
+
+// ── Tipo ITIL y solución aplicada ──────────────────────────────────────────
+public class BitacoraItilTests
+{
+    static (AppDbContext db, BitacoraController c) Nuevo(string nombre)
+    {
+        var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseInMemoryDatabase(nombre).Options);
+        db.BitSedes.Add(new BitSede { Id = 1, Codigo = "SAN", Nombre = "Santa" });
+        db.BitCategorias.Add(new BitCategoria { Id = 1, Nombre = "Otro" });
+        db.BitPersonas.Add(new BitPersonal { Id = 1, Nombre = "Persona", UsuarioSigmaId = 7 });
+        db.SaveChanges();
+        var user = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim(ClaimTypes.NameIdentifier, "7"), new Claim(ClaimTypes.Name, "u7"), new Claim(ClaimTypes.Role, "ti")], "test"));
+        var ctx = new DefaultHttpContext { User = user };
+        var audit = new AuditService(db, new HttpContextAccessor { HttpContext = ctx }, NullLogger<AuditService>.Instance);
+        return (db, new BitacoraController(db, audit) { ControllerContext = new ControllerContext { HttpContext = ctx } });
+    }
+
+    static BitRegistroRequest Req(byte? tipo, byte? estado = null, string? solucion = null) =>
+        new("no responde la PC", [1], null, null, null, null, null, null, estado, null, null, tipo, solucion);
+
+    [Fact]
+    public async Task Incidente_resuelto_exige_solucion()
+    {
+        var (db, c) = Nuevo(nameof(Incidente_resuelto_exige_solucion));
+        Assert.IsType<BadRequestObjectResult>(await c.Crear(Req(BitacoraReglas.TipoIncidente)));
+        Assert.Empty(db.BitRegistros);
+        Assert.IsType<CreatedResult>(await c.Crear(Req(BitacoraReglas.TipoIncidente, solucion: " se reinició ")));
+        Assert.Equal("se reinició", db.BitRegistros.Single().Solucion);
+    }
+
+    [Fact]
+    public async Task Otros_tipos_y_sin_clasificar_no_exigen_solucion()
+    {
+        var (db, c) = Nuevo(nameof(Otros_tipos_y_sin_clasificar_no_exigen_solucion));
+        Assert.IsType<CreatedResult>(await c.Crear(Req(BitacoraReglas.TipoSolicitud)));
+        Assert.IsType<CreatedResult>(await c.Crear(Req(null)));
+        Assert.Equal(2, db.BitRegistros.Count());
+    }
+
+    [Fact]
+    public async Task Incidente_en_proceso_pide_la_solucion_al_resolver()
+    {
+        var (db, c) = Nuevo(nameof(Incidente_en_proceso_pide_la_solucion_al_resolver));
+        await c.Crear(Req(BitacoraReglas.TipoIncidente, BitacoraReglas.EstadoEnProceso));
+        var reg = db.BitRegistros.Single();
+
+        Assert.IsType<BadRequestObjectResult>(await c.Resolver(reg.Id, new BitResolverRequest(null)));
+        Assert.Equal(BitacoraReglas.EstadoEnProceso, reg.Estado);
+        Assert.IsType<OkObjectResult>(await c.Resolver(reg.Id, new BitResolverRequest(null, "cambio de patch cord")));
+        Assert.Equal("cambio de patch cord", reg.Solucion);
+    }
+
+    [Fact]
+    public async Task Editar_sin_enviar_tipo_ni_solucion_los_conserva()
+    {
+        var (db, c) = Nuevo(nameof(Editar_sin_enviar_tipo_ni_solucion_los_conserva));
+        await c.Crear(Req(BitacoraReglas.TipoIncidente, solucion: "reinicio"));
+        var reg = db.BitRegistros.Single();
+
+        Assert.IsType<OkObjectResult>(await c.Editar(reg.Id, Req(null)));
+        Assert.Equal(BitacoraReglas.TipoIncidente, reg.TipoItil);
+        Assert.Equal("reinicio", reg.Solucion);
+        // pero no se puede dejar un incidente resuelto con la solución en blanco
+        Assert.IsType<BadRequestObjectResult>(await c.Editar(reg.Id, Req(null, solucion: "")));
+    }
+
+    [Fact]
+    public void Tipo_desconocido_y_solucion_larga_se_rechazan()
+    {
+        var ahora = DateTime.Now;
+        var ok = new BitacoraReglas.Entrada("algo", [1], null, null, null, null, null);
+        Assert.NotEmpty(BitacoraReglas.Validar(ok with { TipoItil = 9 }, ahora));
+        Assert.NotEmpty(BitacoraReglas.Validar(ok with { TipoItil = 2, Solucion = new string('x', BitacoraReglas.MaxSolucion + 1) }, ahora));
+    }
+}

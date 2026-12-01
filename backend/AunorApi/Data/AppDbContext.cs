@@ -128,6 +128,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         m.Entity<BitRegistro>(e => {
             e.ToTable("BitRegistro");
             e.Property(x => x.Descripcion).HasMaxLength(500);
+            e.Property(x => x.Solucion).HasMaxLength(1000);
             e.Property(x => x.Solicitante).HasMaxLength(100);
             e.Property(x => x.EquipoRef).HasMaxLength(100);
             e.HasOne(x => x.Categoria).WithMany().HasForeignKey(x => x.CategoriaId).OnDelete(DeleteBehavior.NoAction);

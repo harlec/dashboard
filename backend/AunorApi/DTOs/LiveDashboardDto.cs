@@ -31,6 +31,11 @@ public record IncidenteDto(
     DateTime Inicio, DateTime? Fin, int? DuracionMin,
     string Tipo, string? Motivo, string? DetalleEstado, string? Causa);
 
+// Historial agrupado por vía (ver IncidenteAgrupador)
+public record IncidenteGrupoDto(
+    string Key, string Estacion, string Via, int Equipos, int EquiposTotal, bool ViaCompleta,
+    IReadOnlyList<IncidenteDto> Items);
+
 public record CamaraStatusDto(int Id, byte Camara, DateTime? UltimoEmail, int? MinDesdeEmail, bool Online);
 
 public record SlaEquipoDto(

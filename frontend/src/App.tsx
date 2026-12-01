@@ -32,6 +32,7 @@ import { NocMuro }            from './pages/NocMuro'
 import { Red }                from './pages/Red'
 import { OcrDashboard }       from './pages/OcrDashboard'
 import { Bitacora }           from './pages/Bitacora'
+import { Inventario }         from './pages/Inventario'
 
 function AppLayout() {
   useFontScale()
@@ -94,6 +95,7 @@ export default function App() {
         <Route path="/transitos"       element={muro(<Transitos />)} />
         <Route path="/ocr"             element={muro(<OcrDashboard />)} />
         <Route path="/bitacora"        element={soloTi(<Bitacora />)} />
+        <Route path="/inventario"      element={muro(<Inventario />)} />
         <Route path="/*" element={
           auth.user ? <AppLayout /> : <Navigate to="/login" replace />
         } />

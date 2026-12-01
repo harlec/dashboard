@@ -28,6 +28,10 @@ export const api = {
     request<IncidentesPage>(`/incidentes?${new URLSearchParams(
       Object.fromEntries(Object.entries(p).filter(([,v]) => v != null && v !== '').map(([k,v]) => [k, String(v)]))
     )}`),
+  incidentesAgrupados: (p: { dias: number; estacion?: string; soloAbiertos?: boolean; page: number; pageSize: number }) =>
+    request<IncidentesAgrupados>(`/incidentes/agrupados?${new URLSearchParams(
+      Object.fromEntries(Object.entries(p).filter(([,v]) => v != null && v !== '').map(([k,v]) => [k, String(v)]))
+    )}`),
   incidentesResumen: (dias: number) =>
     request<IncidenteResumen>(`/incidentes/resumen?dias=${dias}`),
   incidenteDetalle: (id: number) =>
@@ -187,6 +191,12 @@ export interface IncidenteItem {
   detalleEstado?: string; causa?: string
 }
 export interface IncidentesPage { total: number; page: number; pageSize: number; items: IncidenteItem[] }
+export interface IncidenteGrupo {
+  key: string; estacion: string; via: string
+  equipos: number; equiposTotal: number; viaCompleta: boolean
+  items: IncidenteItem[]
+}
+export interface IncidentesAgrupados { totalGrupos: number; totalIncidentes: number; page: number; paginas: number; grupos: IncidenteGrupo[] }
 export interface IncidentesParams {
   page?: number; pageSize?: number; soloAbiertos?: boolean
   desde?: string; hasta?: string; estacion?: string; equipoId?: number

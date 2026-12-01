@@ -1,8 +1,8 @@
 import { ArrowRightStartOnRectangleIcon, Bars3Icon } from '@heroicons/react/24/outline'
-import { linksPara } from './navLinks'
+import { menuPara } from './navLinks'
+import { NavBarra, NavLista, panelMenu } from './NavMenu'
 import { ThemeToggle } from './ThemeToggle'
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 
 // Topbar de 52px dentro del lienzo de 1920 — hamburger + wordmark + nav inline
@@ -23,7 +23,7 @@ interface Props { activo: string; signalStatus?: 'idle' | 'ok' | 'error' }
 
 export function WallTopbar({ activo, signalStatus = 'ok' }: Props) {
   const { user, logout } = useAuth()
-  const linksVisibles = linksPara(user?.rol)
+  const menu = menuPara(user?.rol)
   const [open, setOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
   const now = useClock()
@@ -53,18 +53,8 @@ export function WallTopbar({ activo, signalStatus = 'ok' }: Props) {
             <Bars3Icon style={{ width: 22, height: 22, color: 'light-dark(oklch(0.488 0.066 200), oklch(0.84 0.06 200))' }} />
           </div>
           {open && (
-            <div style={{
-              position: 'absolute', left: 0, top: 48, zIndex: 50, minWidth: 230, borderRadius: 12, padding: 6,
-              background: 'rgb(var(--s0) / 0.98)', boxShadow: 'inset 0 1px 0 rgb(var(--ov) / 0.07), 0 14px 40px rgb(var(--shadow) / 0.45)',
-              display: 'flex', flexDirection: 'column', gap: 2,
-            }}>
-              {linksVisibles.map(l => (
-                <Link key={l.to} to={l.to} onClick={() => setOpen(false)} style={{
-                  display: 'flex', alignItems: 'center', gap: 10, padding: '9px 14px', borderRadius: 8, textDecoration: 'none', fontSize: 15, fontWeight: 500,
-                  color: l.label === activo ? 'var(--tx)' : 'light-dark(oklch(0.370 0.012 265), oklch(0.78 0.006 265))',
-                  background: l.label === activo ? 'rgb(var(--ov) / 0.08)' : 'transparent',
-                }}><l.Icon style={{ width: 18, height: 18, flex: '0 0 auto' }} />{l.label}</Link>
-              ))}
+            <div style={{ ...panelMenu, left: 0, top: 48 }}>
+              <NavLista menu={menu} activo={activo} onElegir={() => setOpen(false)} />
               <div style={{ borderTop: '1px solid rgb(var(--ov) / 0.08)', margin: '4px 0' }} />
               <div onClick={logout} role="button" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 14px', borderRadius: 8, fontSize: 15, fontWeight: 500, color: 'var(--tx-muted)', cursor: 'pointer' }}>
                 <ArrowRightStartOnRectangleIcon style={{ width: 18, height: 18 }} />Salir
@@ -77,17 +67,7 @@ export function WallTopbar({ activo, signalStatus = 'ok' }: Props) {
           SIGMA
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 10 }}>
-          {linksVisibles.map(l => (
-            <Link key={l.to} to={l.to} style={{
-              padding: '8px 15px', borderRadius: 11, fontSize: 16, fontWeight: l.label === activo ? 600 : 500,
-              letterSpacing: '0.01em', textDecoration: 'none', whiteSpace: 'nowrap',
-              color: l.label === activo ? 'var(--tx)' : 'var(--tx-muted)',
-              background: l.label === activo ? 'light-dark(oklch(0.916 0.032 210 / 0.75), oklch(0.34 0.045 210 / 0.75))' : 'transparent',
-              boxShadow: l.label === activo ? 'inset 0 0 0 1px light-dark(oklch(0.565 0.099 200 / 0.35), oklch(0.70 0.09 200 / 0.35))' : 'none',
-            }}>{l.label}</Link>
-          ))}
-        </div>
+        <NavBarra menu={menu} activo={activo} />
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 18 }}>
