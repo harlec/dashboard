@@ -1,3 +1,4 @@
+import { EnVentana } from './EnVentana'
 import { CameraIcon, ComputerDesktopIcon, InformationCircleIcon, XMarkIcon } from '@heroicons/react/24/outline'
 import { useEffect, useState } from 'react'
 import { api, type EquipoDetail, type EquipoLive, type IncidenteItem, type IncidenteTipo } from '../api/client'
@@ -73,12 +74,13 @@ export function EquipoModal({ equipo, onClose }: Props) {
   }[equipo.ultimoEstado ?? ''] ?? 'text-muted'
 
   return (
+    <EnVentana>
     <div
       className="fixed inset-0 bg-black/70 z-[1000] flex items-center justify-center p-4"
       onClick={onClose}
     >
       <div
-        className="bg-surface-2 rounded-2xl w-full max-w-[560px] max-h-[85vh] overflow-hidden flex flex-col shadow-2xl border border-[color:var(--line)]"
+        className="bg-surface-2 rounded-2xl w-full max-w-[560px] max-h-full overflow-hidden flex flex-col shadow-2xl border border-[color:var(--line)]"
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
@@ -214,5 +216,6 @@ export function EquipoModal({ equipo, onClose }: Props) {
         </div>
       </div>
     </div>
+    </EnVentana>
   )
 }

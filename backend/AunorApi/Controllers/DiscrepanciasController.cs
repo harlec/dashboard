@@ -50,13 +50,20 @@ public class DiscrepanciasController(
     [HttpGet("via-pares")]
     public async Task<IActionResult> ViaPares(
         [FromQuery] string estacion, [FromQuery] string via,
-        [FromQuery] string periodo = "12h", [FromQuery] int top = 3)
+        [FromQuery] string periodo = "12h", [FromQuery] int top = 3,
+        [FromQuery] string? desde = null, [FromQuery] string? hasta = null)
     {
         if (string.IsNullOrWhiteSpace(estacion) || string.IsNullOrWhiteSpace(via))
             return BadRequest("estacion y via son requeridos");
         if (!DiscrepanciasService.EsPeriodoValido(periodo)) periodo = "12h";
         top = Math.Clamp(top, 1, 10);
-        return Ok(await svc.GetTopParesViaAsync(estacion, via, periodo, top));
+        DateTime? d = null, h = null;
+        if (periodo == "rango")
+        {
+            if (!DiscrepanciasService.TryRango(desde, hasta, out var dd, out var hh)) return BadRequest("rango inválido");
+            d = dd; h = hh;
+        }
+        return Ok(await svc.GetTopParesViaAsync(estacion, via, periodo, top, d, h));
     }
 
     [HttpGet("detalle")]
@@ -67,7 +74,8 @@ public class DiscrepanciasController(
         [FromQuery] int     pagina    = 1,
         [FromQuery] int     porPagina = 50,
         [FromQuery] string? desde     = null,
-        [FromQuery] string? hasta     = null)
+        [FromQuery] string? hasta     = null,
+        [FromQuery] string? via       = null)
     {
         if (!DiscrepanciasService.EsPeriodoValido(periodo)) periodo = "12h";
         pagina    = Math.Max(1, pagina);
@@ -78,7 +86,7 @@ public class DiscrepanciasController(
             if (!DiscrepanciasService.TryRango(desde, hasta, out var dd, out var hh)) return BadRequest("rango inválido");
             d = dd; h = hh;
         }
-        return Ok(await svc.GetDetalleAsync(periodo, estacion, placa, pagina, porPagina, d, h));
+        return Ok(await svc.GetDetalleAsync(periodo, estacion, placa, pagina, porPagina, d, h, via));
     }
 
     [HttpGet("csv")]
@@ -87,7 +95,8 @@ public class DiscrepanciasController(
         [FromQuery] string? estacion = null,
         [FromQuery] string? placa    = null,
         [FromQuery] string? desde    = null,
-        [FromQuery] string? hasta    = null)
+        [FromQuery] string? hasta    = null,
+        [FromQuery] string? via      = null)
     {
         if (!DiscrepanciasService.EsPeriodoValido(periodo)) periodo = "12h";
         DateTime? d = null, h = null;
@@ -97,7 +106,7 @@ public class DiscrepanciasController(
             d = dd; h = hh;
         }
 
-        var detalle = await svc.GetDetalleAsync(periodo, estacion, placa, 1, 100_000, d, h);
+        var detalle = await svc.GetDetalleAsync(periodo, estacion, placa, 1, 100_000, d, h, via);
         var csv = CsvExport.Build(
             ["Fecha", "Via", "Ticket", "Placa Tabulada", "Placa Detectada", "Tabulada", "Cat Tabulada", "Detectada", "Cat Detectada", "Tipo Operacion", "Estacion", "Cobrador"],
             detalle.Items.Select(i => new object?[] {

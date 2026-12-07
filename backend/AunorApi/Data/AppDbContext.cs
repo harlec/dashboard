@@ -36,7 +36,11 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<InvZona>           InvZonas           { get; set; }
     public DbSet<InvCategoria>      InvCategorias      { get; set; }
     public DbSet<InvPersona>        InvPersonas        { get; set; }
+    public DbSet<InvArea>           InvAreas           { get; set; }
+    public DbSet<InvModelo>           InvModelos           { get; set; }
     public DbSet<InvActivo>         InvActivos         { get; set; }
+    public DbSet<PosteSos>          PostesSos          { get; set; }
+    public DbSet<PosteSosLlamada>   PostesSosLlamadas  { get; set; }
     public DbSet<NetDevice>         NetDevices         { get; set; }
     public DbSet<NetLink>           NetLinks           { get; set; }
     public DbSet<NetSample>         NetSamples         { get; set; }
@@ -151,6 +155,19 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         });
         m.Entity<BitComentario>(e => { e.ToTable("BitComentario"); e.Property(x => x.Texto).HasMaxLength(1000); });
 
+        // ── Postes SOS (sqlserver/migration_postes_sos.sql) ──
+        m.Entity<PosteSos>(e => {
+            e.ToTable("PosteSos"); e.HasKey(x => x.Numero); e.Property(x => x.Numero).ValueGeneratedNever();
+            e.Property(x => x.TelefonoSms).HasMaxLength(20); e.Property(x => x.NumeroLlamada).HasMaxLength(20);
+            e.Property(x => x.Bateria).HasPrecision(4, 1);
+            e.Property(x => x.BatMax).HasPrecision(4, 1); e.Property(x => x.BatMin).HasPrecision(4, 1);
+        });
+        m.Entity<PosteSosLlamada>(e => {
+            e.ToTable("PosteSosLlamada");
+            e.HasOne<PosteSos>().WithMany().HasForeignKey(x => x.PosteNumero).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.PosteNumero, x.Fecha });
+        });
+
         // ── Inventario de activos (sqlserver/migration_inventario.sql) ──
         m.Entity<InvSede>(e => { e.ToTable("InvSede"); e.Property(x => x.Codigo).HasMaxLength(4); e.Property(x => x.Nombre).HasMaxLength(100); e.HasIndex(x => x.Codigo).IsUnique(); });
         m.Entity<InvZona>(e => {
@@ -161,7 +178,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         m.Entity<InvCategoria>(e => {
             e.ToTable("InvCategoria"); e.Property(x => x.Tipo).HasMaxLength(20); e.Property(x => x.Codigo).HasMaxLength(4); e.Property(x => x.Nombre).HasMaxLength(100);
             e.HasIndex(x => new { x.Tipo, x.Codigo }).IsUnique();
+            e.Property(x => x.Campos).HasMaxLength(400);
         });
+        m.Entity<InvArea>(e => { e.ToTable("InvArea"); e.Property(x => x.Nombre).HasMaxLength(100); e.HasIndex(x => x.Nombre).IsUnique(); });
+        m.Entity<InvModelo>(e => { e.ToTable("InvModelo"); e.Property(x => x.Marca).HasMaxLength(100); e.Property(x => x.Nombre).HasMaxLength(100); e.HasIndex(x => new { x.Marca, x.Nombre }).IsUnique(); });
         m.Entity<InvPersona>(e => {
             e.ToTable("InvPersona");
             e.Property(x => x.Integrantes).HasMaxLength(2000);
@@ -173,8 +193,11 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.ToTable("InvActivo");
             e.Property(x => x.Codigo).HasMaxLength(30); e.Property(x => x.Nombre).HasMaxLength(150);
             e.Property(x => x.Estado).HasMaxLength(20); e.Property(x => x.Criticidad).HasMaxLength(10);
+            e.Property(x => x.Costo).HasPrecision(12, 2); e.Property(x => x.Moneda).HasMaxLength(3);
             foreach (var p in new[] { nameof(InvActivo.Marca), nameof(InvActivo.Modelo), nameof(InvActivo.Serie), nameof(InvActivo.Hostname), nameof(InvActivo.CodigoInventario) })
                 e.Property(p).HasMaxLength(100);
+            e.Property(x => x.Dominio).HasMaxLength(100); e.Property(x => x.Virtualizacion).HasMaxLength(10);
+            e.Property(x => x.CentroCosto).HasMaxLength(50); e.Property(x => x.NumeroLinea).HasMaxLength(20); e.Property(x => x.PlanTarifario).HasMaxLength(100);
             e.Property(x => x.Ip).HasMaxLength(45); e.Property(x => x.Mac).HasMaxLength(45); e.Property(x => x.Notas).HasMaxLength(1000);
             e.HasOne(x => x.Categoria).WithMany().HasForeignKey(x => x.CategoriaId).OnDelete(DeleteBehavior.NoAction);
             e.HasOne(x => x.Sede).WithMany().HasForeignKey(x => x.SedeId).OnDelete(DeleteBehavior.NoAction);

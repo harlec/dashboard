@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Security.Claims;
+using System.Text;
 using AunorApi.Data;
 using AunorApi.Models;
 using AunorApi.Services;
@@ -13,20 +15,22 @@ namespace AunorApi.Controllers;
 public record InvActivoRequest(
     string? Nombre, int CategoriaId, int SedeId, int? ZonaId, int? PersonaId, string? Estado, string? Criticidad,
     string? Marca, string? Modelo, string? Serie, string? Hostname, string? Ip, string? Mac, string? CodigoInventario,
-    DateTime? FechaCompra, DateTime? GarantiaFin, string? Notas, int? Correlativo = null);
+    DateTime? FechaCompra, DateTime? GarantiaFin, string? Notas, int? Correlativo = null, decimal? Costo = null, string? Moneda = null,
+    string? CentroCosto = null, string? NumeroLinea = null, string? PlanTarifario = null,
+    string? Dominio = null, string? Virtualizacion = null, int? HostId = null);
 
 public record InvPersonaRequest(
     string? Apellidos, string? Nombres, string? CodigoSap, string? Area, string? Puesto, string? Correo, int? SedeId, bool? Activo,
     bool? EsGrupo = null, string? Integrantes = null);
 
-// Cuerpo único para los catálogos (sedes, zonas, categorías)
-public record InvCatalogoRequest(string? Codigo, string? Nombre, string? Tipo, int? SedeId, bool? Activo);
+// Cuerpo único para los catálogos (sedes, zonas, categorías; las áreas solo usan Nombre y Activo)
+public record InvCatalogoRequest(string? Codigo, string? Nombre, string? Tipo, int? SedeId, bool? Activo, string[]? Campos = null, string? Marca = null);
 
 // Inventario de activos. Roles "ti" y "admin" registran; solo "admin" cambia los catálogos.
 [ApiController]
 [Route("api/inventario")]
 [Authorize(Roles = "admin,ti")]
-public class InventarioController(AppDbContext db, AuditService audit) : ControllerBase
+public partial class InventarioController(AppDbContext db, AuditService audit) : ControllerBase
 {
     int UsuarioId => int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : 0;
 
@@ -38,8 +42,13 @@ public class InventarioController(AppDbContext db, AuditService audit) : Control
     {
         sedes = await db.InvSedes.AsNoTracking().OrderBy(x => x.Nombre).Select(x => new { x.Id, x.Codigo, x.Nombre, x.Activo }).ToListAsync(),
         zonas = await db.InvZonas.AsNoTracking().OrderBy(x => x.Codigo).Select(x => new { x.Id, x.SedeId, x.Codigo, x.Nombre, x.Activo }).ToListAsync(),
-        categorias = await db.InvCategorias.AsNoTracking().OrderBy(x => x.Tipo).ThenBy(x => x.Nombre).Select(x => new { x.Id, x.Tipo, x.Codigo, x.Nombre, x.Activo }).ToListAsync(),
-        tipos = R.PrefijoTipo.Select(t => new { id = t.Key, prefijo = t.Value }),
+        categorias = (await db.InvCategorias.AsNoTracking().OrderBy(x => x.Tipo).ThenBy(x => x.Nombre).ToListAsync())
+            .Select(x => new { x.Id, x.Tipo, x.Codigo, x.Nombre, x.Activo, campos = R.CamposDe(x) }),
+        campos = R.Campos.Select(c => new { id = c.Key, nombre = c.Value }),
+        areas = await db.InvAreas.AsNoTracking().OrderBy(x => x.Nombre).Select(x => new { x.Id, x.Nombre, x.Activo }).ToListAsync(),
+        modelos = await db.InvModelos.AsNoTracking().OrderBy(x => x.Marca).ThenBy(x => x.Nombre).Select(x => new { x.Id, x.Marca, x.Nombre, x.Activo }).ToListAsync(),
+        dominios = R.Dominios,
+        tipos = R.PrefijoTipo.Select(t => new { id = t.Key, prefijo = t.Value, nombre = R.NombreTipo[t.Key] }),
         estados = R.Estados.Select(e => new { id = e.Key, nombre = e.Value }),
         criticidades = R.Criticidades.Select(e => new { id = e.Key, nombre = e.Value }),
     });
@@ -49,15 +58,10 @@ public class InventarioController(AppDbContext db, AuditService audit) : Control
     {
         var cat = await db.InvCategorias.FirstOrDefaultAsync(x => x.Id == categoriaId);
         if (cat is null) return ("Elige la categoría", "", null);
-        var sede = await db.InvSedes.FirstOrDefaultAsync(x => x.Id == sedeId);
-        if (sede is null) return ("Elige la sede", "", null);
-        InvZona? zona = null;
-        if (zonaId is { } z)
-        {
-            zona = await db.InvZonas.FirstOrDefaultAsync(x => x.Id == z && x.SedeId == sedeId);
-            if (zona is null) return ("La zona no pertenece a la sede elegida", "", null);
-        }
-        return (null, R.Prefijo(cat.Tipo, sede.Codigo, cat.Codigo, zona?.Codigo), cat);
+        if (!await db.InvSedes.AnyAsync(x => x.Id == sedeId)) return ("Elige la sede", "", null);
+        if (zonaId is { } z && !await db.InvZonas.AnyAsync(x => x.Id == z && x.SedeId == sedeId))
+            return ("La zona no pertenece a la sede elegida", "", null);
+        return (null, R.Prefijo(cat.Tipo, cat.Codigo), cat);
     }
 
     // Incluye los eliminados: un código ya usado no se vuelve a entregar
@@ -65,10 +69,11 @@ public class InventarioController(AppDbContext db, AuditService audit) : Control
         R.Siguiente(prefijo, await db.InvActivos.Where(x => x.Codigo.StartsWith(prefijo + "-")).Select(x => x.Codigo).ToListAsync());
 
     [HttpGet("siguiente-codigo")]
-    public async Task<IActionResult> SiguienteCodigo([FromQuery] int categoriaId, [FromQuery] int sedeId, [FromQuery] int? zonaId)
+    public async Task<IActionResult> SiguienteCodigo([FromQuery] int categoriaId)
     {
-        var (error, prefijo, _) = await PrefijoDe(categoriaId, sedeId, zonaId);
-        if (error is not null) return Mal(error);
+        var cat = await db.InvCategorias.AsNoTracking().FirstOrDefaultAsync(x => x.Id == categoriaId);
+        if (cat is null) return Mal("Elige la categoría");
+        var prefijo = R.Prefijo(cat.Tipo, cat.Codigo);
         var n = await SiguienteCorrelativo(prefijo);
         return Ok(new { codigo = R.Armar(prefijo, n), correlativo = n });
     }
@@ -87,7 +92,7 @@ public class InventarioController(AppDbContext db, AuditService audit) : Control
             var t = q.Trim();
             r = r.Where(x => x.Codigo.Contains(t) || x.Nombre.Contains(t)
                 || (x.Serie != null && x.Serie.Contains(t)) || (x.Hostname != null && x.Hostname.Contains(t))
-                || (x.Ip != null && x.Ip.Contains(t)) || (x.CodigoInventario != null && x.CodigoInventario.Contains(t)));
+                || (x.Ip != null && x.Ip.Contains(t)) || (x.NumeroLinea != null && x.NumeroLinea.Contains(t)) || (x.CodigoInventario != null && x.CodigoInventario.Contains(t)));
         }
         return r;
     }
@@ -101,8 +106,22 @@ public class InventarioController(AppDbContext db, AuditService audit) : Control
         x.SedeId, sede = x.Sede.Nombre, x.ZonaId, zona = x.Zona?.Nombre,
         x.PersonaId, persona = x.Persona is null ? null : $"{x.Persona.Apellidos} {x.Persona.Nombres}".Trim(),
         x.Estado, x.Criticidad, x.Marca, x.Modelo, x.Serie, x.Hostname, x.Ip, x.Mac, x.CodigoInventario,
-        x.FechaCompra, x.GarantiaFin, x.Notas,
+        x.FechaCompra, x.GarantiaFin, x.Costo, x.Moneda, x.Notas, x.CentroCosto, x.NumeroLinea, x.PlanTarifario,
+        x.Dominio, x.Virtualizacion, x.HostId,
     };
+
+    // Códigos de los servidores físicos donde corren las máquinas virtuales de la lista
+    async Task<Dictionary<int, string>> CodigosDeHost(IEnumerable<InvActivo> filas)
+    {
+        var ids = filas.Where(x => x.HostId != null).Select(x => x.HostId!.Value).Distinct().ToList();
+        return await db.InvActivos.AsNoTracking().Where(x => ids.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Codigo);
+    }
+
+    // Servidores físicos que pueden alojar máquinas virtuales
+    [HttpGet("hosts")]
+    public async Task<IActionResult> Hosts() => Ok(await db.InvActivos.AsNoTracking()
+        .Where(x => !x.Eliminado && x.Virtualizacion == "Fisico").OrderBy(x => x.Codigo)
+        .Select(x => new { x.Id, x.Codigo, x.Nombre, x.Hostname }).ToListAsync());
 
     [HttpGet("activos")]
     public async Task<IActionResult> Activos(
@@ -114,33 +133,62 @@ public class InventarioController(AppDbContext db, AuditService audit) : Control
         var total = await query.CountAsync();
         var filas = await ConRelaciones(query).OrderByDescending(x => x.CreadoEn).ThenByDescending(x => x.Id)
             .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
-        return Ok(new { total, page, pageSize, items = filas.Select(Proyectar) });
+        var hosts = await CodigosDeHost(filas);
+        return Ok(new { total, page, pageSize, items = filas.Select(Proyectar), hosts });
     }
 
     // Devuelve el primer error de validación o null
     async Task<string?> Validar(InvActivoRequest r)
     {
-        var nombre = r.Nombre?.Trim() ?? "";
-        if (nombre.Length is 0 or > 150) return "El nombre es obligatorio (máx. 150)";
+        if (r.Nombre?.Trim().Length > 150) return "El nombre admite hasta 150 caracteres";
         if (r.Estado is not null && !R.Estados.ContainsKey(r.Estado)) return "Estado inválido";
         if (r.Criticidad is not null && !R.Criticidades.ContainsKey(r.Criticidad)) return "Criticidad inválida";
         if (new[] { r.Marca, r.Modelo, r.Serie, r.Hostname, r.CodigoInventario }.Any(s => s?.Length > 100)) return "Marca, modelo, serie, hostname y código de inventario admiten hasta 100 caracteres";
         if (r.Ip?.Length > 45 || r.Mac?.Length > 45) return "IP y MAC admiten hasta 45 caracteres";
+        if (r.CentroCosto?.Length > 50) return "El centro de costo admite hasta 50 caracteres";
+        if (r.NumeroLinea?.Length > 20) return "El número de línea admite hasta 20 caracteres";
+        if (r.PlanTarifario?.Length > 100) return "El plan tarifario admite hasta 100 caracteres";
         if (r.Notas?.Length > 1000) return "Las notas admiten hasta 1000 caracteres";
         if (r.PersonaId is { } p && !await db.InvPersonas.AnyAsync(x => x.Id == p)) return "La persona no existe";
+        if (r.Moneda is not null && r.Moneda is not ("USD" or "PEN")) return "Moneda inválida (USD o PEN)";
+        if (r.Costo is < 0 or > 9_999_999_999m) return "El costo no es válido";
+        if (r.FechaCompra?.Date > DateTime.Today) return "La fecha de compra no puede ser futura";
+        if (r.FechaCompra is { } fc && r.GarantiaFin is { } gf && gf.Date < fc.Date) return "El fin de garantía no puede ser anterior a la compra";
+        // Un equipo de hardware necesita su historial: antigüedad, vigencia de garantía y valor
+        if (r.Dominio?.Length > 100) return "El dominio admite hasta 100 caracteres";
+        if (r.Virtualizacion is not null && !R.Virtualizaciones.ContainsKey(r.Virtualizacion)) return "Tipo de servidor inválido";
+        if (r.HostId is { } host && R.EsVirtual(r.Virtualizacion)
+            && !await db.InvActivos.AnyAsync(x => x.Id == host && !x.Eliminado && x.Virtualizacion == "Fisico"))
+            return "El host debe ser un servidor físico registrado";
+        // Un campo que la categoría oculta no se exige
+        var cat = await db.InvCategorias.AsNoTracking().FirstOrDefaultAsync(x => x.Id == r.CategoriaId);
+        if (cat?.Tipo == "Hardware" && !R.EsVirtual(r.Virtualizacion))
+        {
+            var visibles = R.CamposDe(cat);
+            if (r.FechaCompra is null && visibles.Contains("fechaCompra")) return "En equipos la fecha de compra es obligatoria (da la antigüedad)";
+            if (r.GarantiaFin is null && visibles.Contains("garantiaFin")) return "En equipos el fin de garantía es obligatorio";
+            if (r.Costo is null && visibles.Contains("costo")) return "En equipos el costo es obligatorio";
+        }
         return null;
     }
 
     static void Copiar(InvActivo a, InvActivoRequest r)
     {
-        a.Nombre = r.Nombre!.Trim();
+        a.Nombre = r.Nombre?.Trim() ?? "";
         a.PersonaId = r.PersonaId;
         a.Estado = r.Estado ?? a.Estado; a.Criticidad = r.Criticidad ?? a.Criticidad;
         a.Marca = Limpio(r.Marca); a.Modelo = Limpio(r.Modelo); a.Serie = Limpio(r.Serie);
         a.Hostname = Limpio(r.Hostname); a.Ip = Limpio(r.Ip); a.Mac = Limpio(r.Mac);
         a.CodigoInventario = Limpio(r.CodigoInventario);
         a.FechaCompra = r.FechaCompra?.Date; a.GarantiaFin = r.GarantiaFin?.Date;
+        a.Costo = r.Costo; a.Moneda = r.Moneda ?? a.Moneda;
         a.Notas = Limpio(r.Notas);
+        a.Dominio = Limpio(r.Dominio);
+        a.Virtualizacion = r.Virtualizacion;
+        a.HostId = R.EsVirtual(r.Virtualizacion) ? r.HostId : null;
+        if (R.EsVirtual(r.Virtualizacion))
+            (a.Marca, a.Modelo, a.Serie, a.CodigoInventario, a.FechaCompra, a.GarantiaFin, a.Costo) = (null, null, null, null, null, null, null);
+        a.CentroCosto = Limpio(r.CentroCosto); a.NumeroLinea = Limpio(r.NumeroLinea); a.PlanTarifario = Limpio(r.PlanTarifario);
     }
 
     // Dos equipos con la misma serie y marca suelen ser un alta repetida
@@ -154,6 +202,17 @@ public class InventarioController(AppDbContext db, AuditService audit) : Control
         return otro is null ? null : $"Ese número de serie ya está registrado en {otro}";
     }
 
+    Task<int> MaquinasEn(int hostId) => db.InvActivos.CountAsync(x => x.HostId == hostId && !x.Eliminado);
+
+    async Task<string?> LineaRepetida(InvActivoRequest r, int? exceptoId)
+    {
+        var linea = Limpio(r.NumeroLinea);
+        if (linea is null) return null;
+        var otro = await db.InvActivos.Where(x => !x.Eliminado && x.NumeroLinea == linea && x.Id != exceptoId)
+            .Select(x => x.Codigo).FirstOrDefaultAsync();
+        return otro is null ? null : $"Ese número de línea ya está registrado en {otro}";
+    }
+
     [HttpPost("activos")]
     public async Task<IActionResult> Crear([FromBody] InvActivoRequest r)
     {
@@ -163,10 +222,13 @@ public class InventarioController(AppDbContext db, AuditService audit) : Control
         if (!cat!.Activo || !await db.InvSedes.AnyAsync(x => x.Id == r.SedeId && x.Activo)) return Mal("La sede o la categoría están desactivadas");
         if (r.Correlativo is { } c && (c < 1 || c > R.MaxCorrelativo)) return Mal($"El correlativo debe estar entre 1 y {R.MaxCorrelativo}");
         if (await SerieRepetida(r, null) is { } rep) return Mal(rep);
+        if (await LineaRepetida(r, null) is { } lin) return Mal(lin);
 
         var ahora = DateTime.Now;
         var activo = new InvActivo { CategoriaId = r.CategoriaId, SedeId = r.SedeId, ZonaId = r.ZonaId, CreadoPorUsuarioId = UsuarioId, CreadoEn = ahora, ModificadoEn = ahora };
         Copiar(activo, r);
+        if (R.CamposDe(cat).Contains("virtualizacion")) activo.Virtualizacion ??= "Fisico";
+        if (activo.Nombre == "") activo.Nombre = cat.Nombre;   // sin nombre propio, el de la categoría
 
         // El índice único protege de dos altas simultáneas; si chocan, se toma el siguiente número
         for (var intento = 1; ; intento++)
@@ -188,12 +250,17 @@ public class InventarioController(AppDbContext db, AuditService audit) : Control
         var activo = await db.InvActivos.FirstOrDefaultAsync(x => x.Id == id && !x.Eliminado);
         if (activo is null) return NotFound();
         if (await Validar(r) is { } e) return Mal(e);
-        var (error, _, _) = await PrefijoDe(r.CategoriaId, r.SedeId, r.ZonaId);
+        var (error, _, cat) = await PrefijoDe(r.CategoriaId, r.SedeId, r.ZonaId);
         if (error is not null) return Mal(error);
         if (await SerieRepetida(r, id) is { } rep) return Mal(rep);
+        if (await LineaRepetida(r, id) is { } lin) return Mal(lin);
+
+        if (r.Virtualizacion != "Fisico" && await MaquinasEn(id) is > 0 and var vms)
+            return Mal($"Tiene {vms} máquina(s) virtual(es): muévelas antes de cambiar el tipo de servidor");
 
         activo.CategoriaId = r.CategoriaId; activo.SedeId = r.SedeId; activo.ZonaId = r.ZonaId;
         Copiar(activo, r);
+        if (activo.Nombre == "") activo.Nombre = cat!.Nombre;
         activo.ModificadoEn = DateTime.Now;
         await db.SaveChangesAsync();
         await audit.RegistrarAsync("INVENTARIO_MODIFICADO", $"activo:{id}", activo.Codigo);
@@ -205,6 +272,8 @@ public class InventarioController(AppDbContext db, AuditService audit) : Control
     {
         var activo = await db.InvActivos.FirstOrDefaultAsync(x => x.Id == id && !x.Eliminado);
         if (activo is null) return NotFound();
+        if (await MaquinasEn(id) is > 0 and var vms)
+            return Mal($"Tiene {vms} máquina(s) virtual(es): muévelas antes de quitarlo");
         activo.Eliminado = true; activo.ModificadoEn = DateTime.Now;
         await db.SaveChangesAsync();
         await audit.RegistrarAsync("INVENTARIO_ELIMINADO", $"activo:{id}", activo.Codigo);
@@ -232,7 +301,7 @@ public class InventarioController(AppDbContext db, AuditService audit) : Control
             garantiaVencida = vigentes.Count(x => x.GarantiaFin < hoy),
             garantiaPorVencer = vigentes.Count(x => x.GarantiaFin >= hoy && x.GarantiaFin <= hoy.AddDays(90)),
             porSede = Conteo(vigentes.Select(x => x.Sede)),
-            porTipo = Conteo(vigentes.Select(x => x.Tipo)),
+            porTipo = Conteo(vigentes.Select(x => R.NombreTipo.GetValueOrDefault(x.Tipo, x.Tipo))),
             porCategoria = Conteo(vigentes.Select(x => x.Categoria)),
             porEstado = Conteo(filas.Select(x => R.Estados.GetValueOrDefault(x.Estado, x.Estado))),
         });
@@ -246,24 +315,36 @@ public class InventarioController(AppDbContext db, AuditService audit) : Control
         var filas = await ConRelaciones(Filtrar(q, tipo, sedeId, categoriaId, estado, personaId))
             .OrderBy(x => x.Codigo).Take(20000).ToListAsync();
 
+        var hosts = await CodigosDeHost(filas);
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("Inventario");
         string[] cab = ["Código", "Nombre", "Tipo", "Categoría", "Sede", "Zona", "Responsable", "Estado", "Criticidad", "Marca", "Modelo",
-                        "Serie", "Hostname", "IP", "MAC", "Cód. inventario", "Fecha compra", "Fin garantía", "Notas"];
+                        "Serie", "Hostname", "IP", "MAC", "Cód. inventario", "Fecha compra", "Fin garantía", "Costo", "Moneda", "Antigüedad (años)", "Notas",
+                        "Centro de costo", "N.º de línea", "Plan tarifario",
+                        "Dominio", "Tipo de servidor", "Host físico"];
         for (var i = 0; i < cab.Length; i++) ws.Cell(1, i + 1).Value = cab[i];
         var head = ws.Range(1, 1, 1, cab.Length);
         head.Style.Font.Bold = true; head.Style.Fill.BackgroundColor = XLColor.FromHtml("#1F4E5F"); head.Style.Font.FontColor = XLColor.White;
         for (var i = 0; i < filas.Count; i++)
         {
             var a = filas[i]; var row = i + 2;
-            string?[] textos = [a.Codigo, a.Nombre, a.Categoria.Tipo, a.Categoria.Nombre, a.Sede.Nombre, a.Zona?.Nombre,
+            string?[] textos = [a.Codigo, a.Nombre, R.NombreTipo.GetValueOrDefault(a.Categoria.Tipo, a.Categoria.Tipo), a.Categoria.Nombre, a.Sede.Nombre, a.Zona?.Nombre,
                 a.Persona is null ? null : $"{a.Persona.Apellidos} {a.Persona.Nombres}".Trim(),
                 R.Estados.GetValueOrDefault(a.Estado, a.Estado), R.Criticidades.GetValueOrDefault(a.Criticidad, a.Criticidad),
                 a.Marca, a.Modelo, a.Serie, a.Hostname, a.Ip, a.Mac, a.CodigoInventario];
             for (var c = 0; c < textos.Length; c++) ws.Cell(row, c + 1).Value = textos[c] ?? "";
             if (a.FechaCompra is { } fc) { ws.Cell(row, 17).Value = fc; ws.Cell(row, 17).Style.DateFormat.Format = "dd/MM/yyyy"; }
             if (a.GarantiaFin is { } gf) { ws.Cell(row, 18).Value = gf; ws.Cell(row, 18).Style.DateFormat.Format = "dd/MM/yyyy"; }
-            ws.Cell(row, 19).Value = a.Notas ?? "";
+            if (a.Costo is { } costo) { ws.Cell(row, 19).Value = costo; ws.Cell(row, 19).Style.NumberFormat.Format = "#,##0.00"; }
+            ws.Cell(row, 20).Value = a.Costo is null ? "" : a.Moneda;
+            if (a.FechaCompra is { } compra) ws.Cell(row, 21).Value = Math.Round((DateTime.Today - compra).TotalDays / 365.25, 1);
+            ws.Cell(row, 22).Value = a.Notas ?? "";
+            ws.Cell(row, 23).Value = a.CentroCosto ?? "";
+            ws.Cell(row, 24).Value = a.NumeroLinea ?? "";
+            ws.Cell(row, 25).Value = a.PlanTarifario ?? "";
+            ws.Cell(row, 26).Value = a.Dominio ?? "";
+            ws.Cell(row, 27).Value = a.Virtualizacion is null ? "" : R.Virtualizaciones.GetValueOrDefault(a.Virtualizacion, a.Virtualizacion);
+            ws.Cell(row, 28).Value = a.HostId is { } h ? hosts.GetValueOrDefault(h, "") : "";
         }
         ws.SheetView.FreezeRows(1);
         ws.Columns().AdjustToContents(1, 1, 50);
@@ -298,6 +379,8 @@ public class InventarioController(AppDbContext db, AuditService audit) : Control
         if (r.SedeId is { } s && !await db.InvSedes.AnyAsync(x => x.Id == s)) return Mal("Sede inválida");
         var p = id is null ? new InvPersona() : await db.InvPersonas.FindAsync(id);
         if (p is null) return NotFound();
+        var area = Limpio(r.Area);
+        if (area is not null && area != p.Area && !await db.InvAreas.AnyAsync(x => x.Nombre == area && x.Activo)) return Mal("Elige un área de la lista");
         var esGrupo = r.EsGrupo ?? p.EsGrupo;
         if (esGrupo)
         {
@@ -308,7 +391,7 @@ public class InventarioController(AppDbContext db, AuditService audit) : Control
         else if (apellidos.Length is 0 or > 100 || nombres.Length is 0 or > 100)
             return Mal("Apellidos y nombres son obligatorios (máx. 100)");
         p.EsGrupo = esGrupo; p.Integrantes = esGrupo ? Limpio(r.Integrantes) : null;
-        p.Apellidos = apellidos; p.Nombres = nombres; p.CodigoSap = Limpio(r.CodigoSap); p.Area = Limpio(r.Area);
+        p.Apellidos = apellidos; p.Nombres = nombres; p.CodigoSap = Limpio(r.CodigoSap); p.Area = area;
         p.Puesto = Limpio(r.Puesto); p.Correo = Limpio(r.Correo); p.SedeId = r.SedeId; p.Activo = r.Activo ?? p.Activo;
         if (id is null) db.InvPersonas.Add(p);
         await db.SaveChangesAsync();
@@ -325,8 +408,83 @@ public class InventarioController(AppDbContext db, AuditService audit) : Control
     [Authorize(Roles = "admin")]
     public Task<IActionResult> EditarCatalogo(string catalogo, int id, [FromBody] InvCatalogoRequest r) => GuardarCatalogo(catalogo, id, r);
 
+    // Trae las vías de Configuración (peajes) como zonas de la sede equivalente. Se puede repetir: no duplica ni pisa lo editado.
+    [HttpPost("zonas/importar-vias")]
+    [Authorize(Roles = "admin")]
+    public async Task<IActionResult> ImportarVias()
+    {
+        static string Clave(string? s)
+        {
+            var d = (s ?? "").Normalize(NormalizationForm.FormD).Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark);
+            return new string(d.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant().Replace("km", "");
+        }
+        var sedes = await db.InvSedes.ToListAsync();
+        var vias = await db.Vias.AsNoTracking().Include(v => v.Estacion).Where(v => v.Activo && v.Estacion.Activo)
+            .OrderBy(v => v.EstacionId).ThenBy(v => v.Numero).ToListAsync();
+        var existentes = (await db.InvZonas.AsNoTracking().Select(z => new { z.SedeId, z.Codigo }).ToListAsync()).Select(z => (z.SedeId, z.Codigo)).ToHashSet();
+        int creadas = 0, yaEstaban = 0;
+        List<string> sinSede = [], omitidas = [];
+        foreach (var v in vias)
+        {
+            var sede = sedes.FirstOrDefault(s => Clave(s.Nombre) == Clave(v.Estacion.Nombre) || Clave(s.Codigo) == Clave(v.Estacion.Nombre));
+            if (sede is null) { if (!sinSede.Contains(v.Estacion.Nombre)) sinSede.Add(v.Estacion.Nombre); continue; }
+            var codigo = R.LimpiarCodigo(v.Numero);
+            if (!R.CodigoValido(codigo) || codigo == R.SinZona) { omitidas.Add($"{v.Estacion.Nombre} {v.Numero}"); continue; }
+            if (!existentes.Add((sede.Id, codigo))) { yaEstaban++; continue; }
+            db.InvZonas.Add(new InvZona { SedeId = sede.Id, Codigo = codigo, Nombre = string.IsNullOrWhiteSpace(v.Nombre) ? $"Vía {v.Numero}" : v.Nombre.Trim() });
+            creadas++;
+        }
+        await db.SaveChangesAsync();
+        await audit.RegistrarAsync("INVENTARIO_CATALOGO", "zonas:importar-vias", $"{creadas} creadas, {yaEstaban} ya estaban");
+        return Ok(new { creadas, yaEstaban, sinSede, omitidas });
+    }
+
+    async Task<IActionResult> GuardarArea(int? id, InvCatalogoRequest r)
+    {
+        var e = id is null ? new InvArea() : await db.InvAreas.FindAsync(id);
+        if (e is null) return NotFound();
+        var nombre = r.Nombre?.Trim() ?? e.Nombre;
+        if (nombre.Length is 0 or > 100) return Mal("El nombre es obligatorio (máx. 100)");
+        var minus = nombre.ToLower();
+        if (await db.InvAreas.AnyAsync(x => x.Nombre.ToLower() == minus && x.Id != id)) return Mal("Ya existe un área con ese nombre");
+        var anterior = e.Nombre;
+        e.Nombre = nombre; e.Activo = r.Activo ?? e.Activo;
+        if (id is null) db.InvAreas.Add(e);
+        else if (anterior != nombre)
+            foreach (var p in await db.InvPersonas.Where(x => x.Area == anterior).ToListAsync()) p.Area = nombre;
+        await db.SaveChangesAsync();
+        await audit.RegistrarAsync("INVENTARIO_CATALOGO", $"areas:{id}", nombre);
+        return Ok(new { ok = true });
+    }
+
+    async Task<IActionResult> GuardarModelo(int? id, InvCatalogoRequest r)
+    {
+        var e = id is null ? new InvModelo() : await db.InvModelos.FindAsync(id);
+        if (e is null) return NotFound();
+        var marca = r.Marca?.Trim() ?? e.Marca;
+        var nombre = r.Nombre?.Trim() ?? e.Nombre;
+        if (marca.Length is 0 or > 100) return Mal("La marca es obligatoria (máx. 100)");
+        if (nombre.Length > 100) return Mal("El modelo admite hasta 100 caracteres");
+        var (m, n) = (marca.ToLower(), nombre.ToLower());
+        if (await db.InvModelos.AnyAsync(x => x.Marca.ToLower() == m && x.Nombre.ToLower() == n && x.Id != id)) return Mal("Esa marca y modelo ya están en la lista");
+        // Corregir el nombre corrige también los activos que lo tenían
+        if (id is not null && (marca != e.Marca || nombre != e.Nombre))
+        {
+            var (marcaAntes, modeloAntes) = (e.Marca, e.Nombre == "" ? null : e.Nombre);
+            foreach (var a in await db.InvActivos.Where(x => x.Marca == marcaAntes && x.Modelo == modeloAntes).ToListAsync())
+            { a.Marca = marca; a.Modelo = Limpio(nombre); }
+        }
+        e.Marca = marca; e.Nombre = nombre; e.Activo = r.Activo ?? e.Activo;
+        if (id is null) db.InvModelos.Add(e);
+        await db.SaveChangesAsync();
+        await audit.RegistrarAsync("INVENTARIO_CATALOGO", $"modelos:{id}", $"{marca} {nombre}");
+        return Ok(new { ok = true });
+    }
+
     async Task<IActionResult> GuardarCatalogo(string catalogo, int? id, InvCatalogoRequest r)
     {
+        if (catalogo == "areas") return await GuardarArea(id, r);
+        if (catalogo == "modelos") return await GuardarModelo(id, r);
         var codigo = R.LimpiarCodigo(r.Codigo);
         var nombre = r.Nombre?.Trim() ?? "";
         if (!R.CodigoValido(codigo)) return Mal("El código debe tener de 1 a 4 letras o números, sin espacios ni guiones");
@@ -364,6 +522,11 @@ public class InventarioController(AppDbContext db, AuditService audit) : Control
                 if (id is not null && tipo != e.Tipo && await db.InvActivos.AnyAsync(x => x.CategoriaId == id))
                     return Mal("No se puede cambiar el tipo de una categoría con activos");
                 if (await db.InvCategorias.AnyAsync(x => x.Tipo == tipo && x.Codigo == codigo && x.Id != id)) return Mal("Ya existe una categoría con ese código en ese tipo");
+                if (r.Campos is { } campos)
+                {
+                    if (campos.Any(x => !R.Campos.ContainsKey(x))) return Mal("Hay un campo que no existe");
+                    e.Campos = string.Join(',', R.Campos.Keys.Where(campos.Contains));
+                }
                 e.Tipo = tipo; e.Codigo = codigo; e.Nombre = nombre; e.Activo = r.Activo ?? e.Activo;
                 if (id is null) db.InvCategorias.Add(e);
                 break;

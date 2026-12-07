@@ -6,7 +6,7 @@ namespace AunorApi.Models;
 public class InvSede
 {
     public int Id { get; set; }
-    public string Codigo { get; set; } = "";   // componente SEDE del identificador
+    public string Codigo { get; set; } = "";   // código corto de la sede
     public string Nombre { get; set; } = "";
     public bool Activo { get; set; } = true;
 }
@@ -15,7 +15,7 @@ public class InvZona
 {
     public int Id { get; set; }
     public int SedeId { get; set; }
-    public string Codigo { get; set; } = "";   // componente ZONA; sin zona se usa "NNN"
+    public string Codigo { get; set; } = "";   // código corto de la zona o vía
     public string Nombre { get; set; } = "";
     public bool Activo { get; set; } = true;
     public InvSede Sede { get; set; } = null!;
@@ -27,6 +27,25 @@ public class InvCategoria
     public string Tipo { get; set; } = "";     // Hardware | Network | Service | License | Power
     public string Codigo { get; set; } = "";   // componente CATEGORÍA
     public string Nombre { get; set; } = "";
+    public string? Campos { get; set; }        // campos que muestra su formulario, separados por coma; null = los de siempre
+    public bool Activo { get; set; } = true;
+}
+
+// Áreas de la organización (Tecnologías de Información, Finanzas…). InvPersona.Area guarda el nombre;
+// al renombrar un área se actualizan sus personas.
+public class InvArea
+{
+    public int Id { get; set; }
+    public string Nombre { get; set; } = "";
+    public bool Activo { get; set; } = true;
+}
+
+// Marcas y modelos para elegir al registrar. El activo guarda el texto; al renombrar se actualizan sus activos.
+public class InvModelo
+{
+    public int Id { get; set; }
+    public string Marca { get; set; } = "";
+    public string Nombre { get; set; } = "";   // vacío: la marca sin modelo
     public bool Activo { get; set; } = true;
 }
 
@@ -68,7 +87,15 @@ public class InvActivo
     public string? CodigoInventario { get; set; }
     public DateTime? FechaCompra { get; set; }
     public DateTime? GarantiaFin { get; set; }
+    public decimal? Costo { get; set; }
+    public string Moneda { get; set; } = "USD";          // USD | PEN
     public string? Notas { get; set; }
+    public string? CentroCosto { get; set; }
+    public string? NumeroLinea { get; set; }   // línea móvil; no se repite
+    public string? PlanTarifario { get; set; }
+    public string? Dominio { get; set; }
+    public string? Virtualizacion { get; set; }  // servidores: Fisico | VMware | HyperV
+    public int? HostId { get; set; }             // servidor físico donde corre una máquina virtual
     public int CreadoPorUsuarioId { get; set; }
     public DateTime CreadoEn { get; set; }
     public DateTime ModificadoEn { get; set; }

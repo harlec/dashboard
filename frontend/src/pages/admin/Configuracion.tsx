@@ -1,6 +1,7 @@
-import { CheckIcon, PlayIcon, XMarkIcon, PaintBrushIcon, SignalIcon, BellIcon, ChartBarSquareIcon, EnvelopeIcon, SpeakerWaveIcon, PuzzlePieceIcon, EllipsisHorizontalIcon } from '@heroicons/react/24/outline'
+import { CheckIcon, PlayIcon, XMarkIcon, PaintBrushIcon, SignalIcon, BellIcon, ChartBarSquareIcon, EnvelopeIcon, SpeakerWaveIcon, PuzzlePieceIcon, EllipsisHorizontalIcon, PhoneArrowUpRightIcon } from '@heroicons/react/24/outline'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Field, Input } from '../../components/admin/FormModal'
+import { PostesSosConfig } from '../../components/admin/PostesSosConfig'
 import { useAlertSound } from '../../hooks/useAlertSound'
 
 interface Config { clave: string; valor: string }
@@ -510,6 +511,7 @@ export function AdminConfiguracion() {
         )
       })}
     </>) },
+    { id: 'postes-sos', label: 'Postes SOS', Icon: PhoneArrowUpRightIcon, claves: [], contenido: () => <PostesSosConfig /> },
     { id: 'integraciones', label: 'Integraciones', Icon: PuzzlePieceIcon, claves: ['consolidado_conn'] },
   ]
 

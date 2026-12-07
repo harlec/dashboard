@@ -321,7 +321,7 @@ public class DiscrepanciasService(ConsolidadoConnectionProvider consolidado)
 
     public async Task<DiscrepanciasDetalleDto> GetDetalleAsync(
         string periodo, string? estacion, string? placa, int pagina, int porPagina,
-        DateTime? desde = null, DateTime? hasta = null)
+        DateTime? desde = null, DateTime? hasta = null, string? via = null)
     {
         await using var conn = new SqlConnection(await consolidado.GetAsync());
         string pw = PeriodWhere(periodo, desde, hasta);
@@ -330,6 +330,9 @@ public class DiscrepanciasService(ConsolidadoConnectionProvider consolidado)
             "FORTALEZA" => 1, "HUARMEY" => 2, "402" => 3, "VIRU" => 4, "SANTA" => 5, _ => null
         };
         string? placaFiltro = string.IsNullOrWhiteSpace(placa) ? null : placa.Trim().ToUpper();
+
+        // Misma comparación de vía que GetViaEvolucionAsync (nombre mostrado o "Via N")
+        string? viaFiltro = string.IsNullOrWhiteSpace(via) ? null : via.Trim();
 
         string baseFrom = $@"
             FROM transitos t {DisjusJoin}
@@ -341,9 +344,11 @@ public class DiscrepanciasService(ConsolidadoConnectionProvider consolidado)
               AND t.tra_manua <> t.tra_dac
               {FiltroTipo}
               AND (@coest IS NULL OR tra_coest = @coest)
-              AND (@placa IS NULL OR tra_paten LIKE '%'+@placa+'%' OR tra_patocr LIKE '%'+@placa+'%')";
+              AND (@placa IS NULL OR tra_paten LIKE '%'+@placa+'%' OR tra_patocr LIKE '%'+@placa+'%')
+              AND (@via IS NULL OR vd.via_nombr = @via
+                   OR (vd.via_nombr IS NULL AND 'Via ' + CAST(t.tra_nuvia AS VARCHAR) = @via))";
 
-        var pFilter = new { coest, placa = placaFiltro };
+        var pFilter = new { coest, placa = placaFiltro, via = viaFiltro };
         var totalCount = await conn.ExecuteScalarAsync<int>($"SELECT COUNT(*) {baseFrom}", pFilter);
 
         int offset = (pagina - 1) * porPagina;
@@ -367,7 +372,7 @@ public class DiscrepanciasService(ConsolidadoConnectionProvider consolidado)
             {baseFrom}
             ORDER BY tra_fecha DESC
             OFFSET @offset ROWS FETCH NEXT @porPagina ROWS ONLY",
-            new { coest, placa = placaFiltro, offset, porPagina })).ToList();
+            new { coest, placa = placaFiltro, via = viaFiltro, offset, porPagina })).ToList();
 
         return new DiscrepanciasDetalleDto(totalCount, pagina, porPagina, items);
     }
@@ -425,10 +430,11 @@ public class DiscrepanciasService(ConsolidadoConnectionProvider consolidado)
     // EN QUÉ se equivoca (ej. "P6 → P5"). Usa el mismo período de arriba (el
     // que ya decide QUÉ vía es la peor), no la ventana de días de la gráfica
     // de evolución — si no, los números no calzan con lo que se ve arriba.
-    public async Task<List<ConfusionParDto>> GetTopParesViaAsync(string estacion, string via, string periodo, int top)
+    public async Task<List<ConfusionParDto>> GetTopParesViaAsync(
+        string estacion, string via, string periodo, int top, DateTime? desde = null, DateTime? hasta = null)
     {
         await using var conn = new SqlConnection(await consolidado.GetAsync());
-        string pw = PeriodWhere(periodo);
+        string pw = PeriodWhere(periodo, desde, hasta);
         int? coest = estacion switch {
             "FORTALEZA" => 1, "HUARMEY" => 2, "402" => 3, "VIRU" => 4, "SANTA" => 5, _ => null
         };

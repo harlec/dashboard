@@ -3,10 +3,14 @@ const BASE = '/api/inventario'
 
 export interface Sede { id: number; codigo: string; nombre: string; activo: boolean }
 export interface Zona { id: number; sedeId: number; codigo: string; nombre: string; activo: boolean }
-export interface Categoria { id: number; tipo: string; codigo: string; nombre: string; activo: boolean }
+export interface Modelo { id: number; marca: string; nombre: string; activo: boolean }
+export interface Area { id: number; nombre: string; activo: boolean }
+export interface Categoria { id: number; tipo: string; codigo: string; nombre: string; activo: boolean; campos: string[] }
 export interface Catalogos {
-  sedes: Sede[]; zonas: Zona[]; categorias: Categoria[]
-  tipos: { id: string; prefijo: string }[]
+  sedes: Sede[]; zonas: Zona[]; categorias: Categoria[]; areas: Area[]; modelos: Modelo[]
+  tipos: { id: string; prefijo: string; nombre: string }[]
+  campos: { id: string; nombre: string }[]
+  dominios: string[]
   estados: { id: string; nombre: string }[]
   criticidades: { id: string; nombre: string }[]
 }
@@ -14,12 +18,15 @@ export interface ActivoInput {
   nombre: string; categoriaId: number; sedeId: number; zonaId: number | null; personaId: number | null
   estado: string; criticidad: string
   marca: string | null; modelo: string | null; serie: string | null; hostname: string | null; ip: string | null; mac: string | null
-  codigoInventario: string | null; fechaCompra: string | null; garantiaFin: string | null; notas: string | null
+  codigoInventario: string | null; fechaCompra: string | null; garantiaFin: string | null; costo: number | null; moneda: string; notas: string | null
+  centroCosto: string | null; numeroLinea: string | null; planTarifario: string | null
+  dominio: string | null; virtualizacion: string | null; hostId: number | null
   correlativo?: number | null
 }
 export interface Activo extends Omit<ActivoInput, 'correlativo'> {
   id: number; codigo: string; categoria: string; tipo: string; sede: string; zona: string | null; persona: string | null
 }
+export interface Host { id: number; codigo: string; nombre: string; hostname: string | null }
 export interface Persona {
   esGrupo: boolean; integrantes: string | null
   id: number; apellidos: string; nombres: string; codigoSap: string | null; area: string | null; puesto: string | null
@@ -52,16 +59,28 @@ const cuerpo = (method: string, body: object) => ({ method, body: JSON.stringify
 export const inventarioApi = {
   catalogos: () => req<Catalogos>('/catalogos'),
   resumen: () => req<Resumen>('/resumen'),
-  siguienteCodigo: (categoriaId: number, sedeId: number, zonaId: number | null) =>
-    req<{ codigo: string; correlativo: number }>(`/siguiente-codigo?${qs({ categoriaId, sedeId, zonaId })}`),
-  activos: (f: Filtros & { page: number; pageSize: number }) => req<{ total: number; page: number; pageSize: number; items: Activo[] }>(`/activos?${qs(f)}`),
+  siguienteCodigo: (categoriaId: number) => req<{ codigo: string; correlativo: number }>(`/siguiente-codigo?${qs({ categoriaId })}`),
+  activos: (f: Filtros & { page: number; pageSize: number }) => req<{ total: number; page: number; pageSize: number; items: Activo[]; hosts: Record<number, string> }>(`/activos?${qs(f)}`),
   crear: (a: ActivoInput) => req<{ id: number; codigo: string }>('/activos', cuerpo('POST', a)),
   editar: (id: number, a: ActivoInput) => req<{ id: number }>(`/activos/${id}`, cuerpo('PUT', a)),
   eliminar: (id: number) => req<void>(`/activos/${id}`, { method: 'DELETE' }),
   exportarUrl: (f: Filtros) => `${BASE}/exportar?${qs(f)}`,
+  plantillaUrl: (categoriaId: number | null) => `${BASE}/plantilla?${qs({ categoriaId })}`,
+  // No usa req: el cuerpo es un archivo y los errores traen la lista de filas
+  importar: async (archivo: File) => {
+    const form = new FormData()
+    form.append('archivo', archivo)
+    const res = await fetch(`${BASE}/importar`, { method: 'POST', credentials: 'include', body: form })
+    if (res.status === 401) { window.location.href = '/login'; throw new Error('Unauthorized') }
+    const r = await res.json().catch(() => null) as { creados?: number; error?: string; errores?: string[] } | null
+    if (!r) throw new Error(`Error ${res.status}`)
+    return r
+  },
+  hosts: () => req<Host[]>('/hosts'),
   personas: () => req<Persona[]>('/personas'),
   guardarPersona: (id: number | null, p: PersonaInput) =>
     req<{ id: number }>(id == null ? '/personas' : `/personas/${id}`, cuerpo(id == null ? 'POST' : 'PUT', p)),
-  guardarCatalogo: (catalogo: 'sedes' | 'zonas' | 'categorias', id: number | null, body: object) =>
+  importarVias: () => req<{ creadas: number; yaEstaban: number; sinSede: string[]; omitidas: string[] }>('/zonas/importar-vias', { method: 'POST' }),
+  guardarCatalogo: (catalogo: 'sedes' | 'zonas' | 'categorias' | 'areas' | 'modelos', id: number | null, body: object) =>
     req<unknown>(id == null ? `/catalogos/${catalogo}` : `/catalogos/${catalogo}/${id}`, cuerpo(id == null ? 'POST' : 'PUT', body)),
 }

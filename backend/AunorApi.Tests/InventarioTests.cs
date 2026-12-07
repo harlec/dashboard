@@ -1,3 +1,4 @@
+using ClosedXML.Excel;
 using System.Security.Claims;
 using AunorApi.Controllers;
 using AunorApi.Data;
@@ -15,19 +16,20 @@ namespace AunorApi.Tests;
 public class InventarioReglasTests
 {
     [Fact]
-    public void El_codigo_sigue_la_nomenclatura_del_CMDB()
+    public void El_codigo_es_tipo_categoria_y_correlativo()
     {
-        Assert.Equal("HW-LIM-SRV-NNN-001", R.Armar(R.Prefijo("Hardware", "LIM", "SRV", null), 1));
-        Assert.Equal("NET-VIR-SW-V01-012", R.Armar(R.Prefijo("Network", "VIR", "SW", "V01"), 12));
+        Assert.Equal("HW-NB-001", R.Armar(R.Prefijo("Hardware", "NB"), 1));
+        Assert.Equal("NET-SW-012", R.Armar(R.Prefijo("Network", "SW"), 12));
     }
 
     [Fact]
     public void El_siguiente_es_el_mayor_mas_uno_solo_del_mismo_prefijo()
     {
-        string[] usados = ["HW-LIM-PC-NNN-001", "HW-LIM-PC-NNN-007", "HW-LIM-PC-V01-050", "HW-LIM-PC-NNN-abc"];
-        Assert.Equal(8, R.Siguiente("HW-LIM-PC-NNN", usados));
-        Assert.Equal(1, R.Siguiente("HW-SAN-PC-NNN", usados));
-        Assert.Equal("HW-LIM-PC-NNN-1000", R.Armar("HW-LIM-PC-NNN", 1000));
+        // los códigos del formato anterior (con sede y zona) no cuentan
+        string[] usados = ["HW-PC-001", "HW-PC-007", "HW-NB-050", "HW-PC-abc", "HW-LIM-PC-NNN-090"];
+        Assert.Equal(8, R.Siguiente("HW-PC", usados));
+        Assert.Equal(1, R.Siguiente("HW-SRV", usados));
+        Assert.Equal("HW-PC-1000", R.Armar("HW-PC", 1000));
     }
 
     [Theory]
@@ -52,20 +54,20 @@ public class InventarioControllerTests
 
     static InvActivoRequest Req(AppDbContext db, string sede = "LIM", int? zona = null, string? serie = null, int? correlativo = null) =>
         new("Equipo", db.InvCategorias.Single(x => x.Tipo == "Hardware" && x.Codigo == "PC").Id, db.InvSedes.Single(x => x.Codigo == sede).Id,
-            zona, null, null, null, "Marca", null, serie, null, null, null, null, null, null, null, correlativo);
+            zona, null, null, null, "Marca", null, serie, null, null, null, null, new DateTime(2024, 1, 10), new DateTime(2027, 1, 10), null, correlativo, 1500m);
 
     static string[] Codigos(AppDbContext db) => db.InvActivos.OrderBy(x => x.Id).Select(x => x.Codigo).ToArray();
 
     [Fact]
-    public async Task Cada_sede_y_zona_lleva_su_propia_numeracion()
+    public async Task La_numeracion_es_una_sola_sin_importar_sede_ni_zona()
     {
-        var (db, c) = await Nuevo(nameof(Cada_sede_y_zona_lleva_su_propia_numeracion));
+        var (db, c) = await Nuevo(nameof(La_numeracion_es_una_sola_sin_importar_sede_ni_zona));
         var zona = new InvZona { SedeId = db.InvSedes.Single(x => x.Codigo == "SAN").Id, Codigo = "V01", Nombre = "Vía 801" };
         db.InvZonas.Add(zona); await db.SaveChangesAsync();
 
         await c.Crear(Req(db)); await c.Crear(Req(db)); await c.Crear(Req(db, "SAN")); await c.Crear(Req(db, "SAN", zona.Id));
 
-        Assert.Equal(new[] { "HW-LIM-PC-NNN-001", "HW-LIM-PC-NNN-002", "HW-SAN-PC-NNN-001", "HW-SAN-PC-V01-001" }, Codigos(db));
+        Assert.Equal(new[] { "HW-PC-001", "HW-PC-002", "HW-PC-003", "HW-PC-004" }, Codigos(db));
     }
 
     [Fact]
@@ -75,7 +77,7 @@ public class InventarioControllerTests
         await c.Crear(Req(db));
         await c.Eliminar(db.InvActivos.Single().Id);
         await c.Crear(Req(db));
-        Assert.Equal("HW-LIM-PC-NNN-002", db.InvActivos.Single(x => !x.Eliminado).Codigo);
+        Assert.Equal("HW-PC-002", db.InvActivos.Single(x => !x.Eliminado).Codigo);
     }
 
     [Fact]
@@ -85,7 +87,7 @@ public class InventarioControllerTests
         Assert.IsType<CreatedResult>(await c.Crear(Req(db, correlativo: 40)));
         Assert.IsType<BadRequestObjectResult>(await c.Crear(Req(db, correlativo: 40)));
         await c.Crear(Req(db));
-        Assert.Equal(new[] { "HW-LIM-PC-NNN-040", "HW-LIM-PC-NNN-041" }, Codigos(db));
+        Assert.Equal(new[] { "HW-PC-040", "HW-PC-041" }, Codigos(db));
     }
 
     [Fact]
@@ -107,7 +109,119 @@ public class InventarioControllerTests
         await c.Crear(Req(db));
         var id = db.InvActivos.Single().Id;
         Assert.IsType<OkObjectResult>(await c.Editar(id, Req(db, "VIR")));
-        Assert.Equal("HW-LIM-PC-NNN-001", db.InvActivos.Single().Codigo);
+        Assert.Equal("HW-PC-001", db.InvActivos.Single().Codigo);
+    }
+
+    [Fact]
+    public async Task Una_linea_movil_no_repite_numero_y_guarda_sus_datos()
+    {
+        var (db, c) = await Nuevo(nameof(Una_linea_movil_no_repite_numero_y_guarda_sus_datos));
+        var lm = db.InvCategorias.Single(x => x.Codigo == "LM").Id;
+        var req = Req(db) with { CategoriaId = lm, Costo = 42.90m, Moneda = "PEN", CentroCosto = "CC1", NumeroLinea = "900000001", PlanTarifario = "Plan" };
+        Assert.IsType<CreatedResult>(await c.Crear(req));
+        Assert.IsType<BadRequestObjectResult>(await c.Crear(req));
+        var a = db.InvActivos.Single();
+        Assert.Equal(("CC1", "900000001", "Plan"), (a.CentroCosto, a.NumeroLinea, a.PlanTarifario));
+    }
+
+    [Fact]
+    public async Task Un_campo_oculto_en_la_categoria_no_se_exige()
+    {
+        var (db, c) = await Nuevo(nameof(Un_campo_oculto_en_la_categoria_no_se_exige));
+        var pc = db.InvCategorias.Single(x => x.Tipo == "Hardware" && x.Codigo == "PC");
+        var sinDatos = Req(db) with { FechaCompra = null, GarantiaFin = null, Costo = null };
+        Assert.IsType<BadRequestObjectResult>(await c.Crear(sinDatos));
+        Assert.IsType<BadRequestObjectResult>(await c.EditarCatalogo("categorias", pc.Id, new("PC", "PC", null, null, null, ["inventado"])));
+        Assert.IsType<OkObjectResult>(await c.EditarCatalogo("categorias", pc.Id, new("PC", "PC", null, null, null, ["responsable"])));
+        Assert.IsType<CreatedResult>(await c.Crear(sinDatos));
+    }
+
+    [Fact]
+    public async Task Sin_nombre_se_usa_el_de_la_categoria()
+    {
+        var (db, c) = await Nuevo(nameof(Sin_nombre_se_usa_el_de_la_categoria));
+        Assert.IsType<CreatedResult>(await c.Crear(Req(db) with { Nombre = "  " }));
+        var a = db.InvActivos.Single();
+        Assert.Equal("PC", a.Nombre);
+        await c.Editar(a.Id, Req(db) with { Nombre = "Caja 1" });
+        Assert.Equal("Caja 1", db.InvActivos.Single().Nombre);
+        await c.Editar(a.Id, Req(db) with { Nombre = null });
+        Assert.Equal("PC", db.InvActivos.Single().Nombre);
+    }
+
+    // Baja la plantilla real, la llena por título de columna y la sube
+    static async Task<IActionResult> Cargar(InventarioController c, params Dictionary<string, object>[] filas)
+    {
+        var plantilla = Assert.IsType<FileContentResult>(await c.Plantilla(null));
+        using var wb = new XLWorkbook(new MemoryStream(plantilla.FileContents));
+        var ws = wb.Worksheet("Carga");
+        var columnas = ws.Row(1).CellsUsed().ToDictionary(x => x.GetString(), x => x.Address.ColumnNumber);
+        for (var i = 0; i < filas.Length; i++)
+            foreach (var (titulo, valor) in filas[i])
+                ws.Cell(i + 2, columnas[titulo]).Value = XLCellValue.FromObject(valor);
+        var ms = new MemoryStream();
+        wb.SaveAs(ms); ms.Position = 0;
+        return await c.Importar(new FormFile(ms, 0, ms.Length, "archivo", "carga.xlsx"));
+    }
+
+    static Dictionary<string, object> Linea(object numero) => new()
+    {
+        ["Categoría"] = "SRV-LM · Línea móvil", ["Sede"] = "lima", ["N.º de línea"] = numero, ["Costo"] = 42.90,
+    };
+
+    [Fact]
+    public async Task La_carga_masiva_registra_todas_las_filas_con_codigos_seguidos()
+    {
+        var (db, c) = await Nuevo(nameof(La_carga_masiva_registra_todas_las_filas_con_codigos_seguidos));
+        var pc = new Dictionary<string, object>
+        {
+            ["Categoría"] = "HW-PC", ["Sede"] = "VIR", ["Nombre"] = "Caja", ["Fecha de compra"] = "10/01/2024",
+            ["Fin de garantía"] = new DateTime(2027, 1, 10), ["Costo"] = "1,500.50",
+        };
+        Assert.IsType<OkObjectResult>(await Cargar(c, Linea(900000001), Linea("900000002"), pc));
+        Assert.Equal(new[] { "SRV-LM-001", "SRV-LM-002", "HW-PC-001" }, Codigos(db));
+        var a = db.InvActivos.OrderBy(x => x.Id).First();
+        Assert.Equal(("900000001", "Línea móvil", "PEN", 42.90m), (a.NumeroLinea, a.Nombre, a.Moneda, a.Costo));
+        Assert.Equal(1500.50m, db.InvActivos.Single(x => x.Nombre == "Caja").Costo);
+    }
+
+    [Fact]
+    public async Task La_carga_masiva_no_registra_nada_si_una_fila_falla()
+    {
+        var (db, c) = await Nuevo(nameof(La_carga_masiva_no_registra_nada_si_una_fila_falla));
+        var sinSede = new Dictionary<string, object> { ["Categoría"] = "SRV-LM", ["Sede"] = "Marte" };
+        Assert.IsType<BadRequestObjectResult>(await Cargar(c, Linea("900000001"), sinSede));
+        Assert.IsType<BadRequestObjectResult>(await Cargar(c, Linea("900000001"), Linea("900000001")));
+        Assert.Empty(db.InvActivos);
+    }
+
+    [Fact]
+    public async Task Los_modelos_iniciales_no_se_repiten_y_renombrar_actualiza_los_activos()
+    {
+        var (db, c) = await Nuevo(nameof(Los_modelos_iniciales_no_se_repiten_y_renombrar_actualiza_los_activos));
+        Assert.Equal(db.InvModelos.Count(), db.InvModelos.AsEnumerable().Select(x => (x.Marca.ToLower(), x.Nombre.ToLower())).Distinct().Count());
+        var m = db.InvModelos.Single(x => x.Marca == "Axis" && x.Nombre == "M3037");
+        await c.Crear(Req(db) with { Marca = "Axis", Modelo = "M3037" });
+        Assert.IsType<BadRequestObjectResult>(await c.CrearCatalogo("modelos", new(null, "m3037", null, null, null, null, "axis")));
+        Assert.IsType<OkObjectResult>(await c.EditarCatalogo("modelos", m.Id, new(null, "M3037-PVE", null, null, null, null, "Axis")));
+        Assert.Equal("M3037-PVE", db.InvActivos.Single().Modelo);
+    }
+
+    [Fact]
+    public async Task Una_maquina_virtual_no_exige_compra_y_se_enlaza_a_un_host_fisico()
+    {
+        var (db, c) = await Nuevo(nameof(Una_maquina_virtual_no_exige_compra_y_se_enlaza_a_un_host_fisico));
+        var srv = db.InvCategorias.Single(x => x.Tipo == "Hardware" && x.Codigo == "SRV").Id;
+        await c.Crear(Req(db) with { CategoriaId = srv, Dominio = "dominio.local" });
+        var host = db.InvActivos.Single();
+        Assert.Equal(("Fisico", "dominio.local"), (host.Virtualizacion, host.Dominio));
+
+        var vm = Req(db) with { CategoriaId = srv, Virtualizacion = "VMware", HostId = host.Id, FechaCompra = null, GarantiaFin = null, Costo = null };
+        Assert.IsType<CreatedResult>(await c.Crear(vm));
+        var virtualizada = db.InvActivos.Single(x => x.HostId == host.Id);
+        Assert.Null(virtualizada.Marca);
+        Assert.IsType<BadRequestObjectResult>(await c.Crear(vm with { HostId = virtualizada.Id }));   // un virtual no aloja
+        Assert.IsType<BadRequestObjectResult>(await c.Eliminar(host.Id));                              // tiene máquinas encima
     }
 
     [Fact]
@@ -121,6 +235,66 @@ public class InventarioControllerTests
 
         await c.Crear(Req(db) with { PersonaId = p.Id });
         Assert.Equal(p.Id, db.InvActivos.Single().PersonaId);
+    }
+
+    [Fact]
+    public async Task La_persona_solo_admite_areas_del_catalogo_y_renombrar_el_area_actualiza_a_sus_personas()
+    {
+        var (db, c) = await Nuevo(nameof(La_persona_solo_admite_areas_del_catalogo_y_renombrar_el_area_actualiza_a_sus_personas));
+        Assert.IsType<BadRequestObjectResult>(await c.CrearPersona(new("Perez", "Ana", null, "Area inventada", null, null, null, true)));
+        Assert.IsType<OkObjectResult>(await c.CrearPersona(new("Perez", "Ana", null, "Tecnología de Información", null, null, null, true)));
+
+        var area = db.InvAreas.Single(x => x.Nombre == "Tecnología de Información");
+        Assert.IsType<BadRequestObjectResult>(await c.EditarCatalogo("areas", area.Id, new(null, "finanzas", null, null, null)));   // ya existe
+        Assert.IsType<OkObjectResult>(await c.EditarCatalogo("areas", area.Id, new(null, "Tecnologías de Información", null, null, null)));
+        Assert.Equal("Tecnologías de Información", db.InvPersonas.Single().Area);
+
+        Assert.IsType<OkObjectResult>(await c.EditarCatalogo("areas", area.Id, new(null, null, null, null, false)));
+        var p = db.InvPersonas.Single();
+        // desactivada: quien ya la tiene la conserva, pero no se asigna a nadie más
+        Assert.IsType<OkObjectResult>(await c.EditarPersona(p.Id, new("Perez", "Ana", null, p.Area, null, null, null, true)));
+        Assert.IsType<BadRequestObjectResult>(await c.CrearPersona(new("Lopez", "Luis", null, p.Area, null, null, null, true)));
+    }
+
+    [Fact]
+    public async Task Importar_vias_crea_las_zonas_de_cada_sede_sin_duplicar()
+    {
+        var (db, c) = await Nuevo(nameof(Importar_vias_crea_las_zonas_de_cada_sede_sin_duplicar));
+        var viru = new Estacion { Nombre = "Viru", Codigo = "VIRU" };
+        var km = new Estacion { Nombre = "KM 402", Codigo = "KM402" };
+        var otra = new Estacion { Nombre = "Peaje nuevo", Codigo = "PN" };
+        db.Vias.AddRange(new Via { Estacion = viru, Numero = "701" }, new Via { Estacion = viru, Numero = "NOR", Nombre = "PMV Norte" },
+            new Via { Estacion = viru, Numero = "702", Activo = false }, new Via { Estacion = km, Numero = "600" },
+            new Via { Estacion = otra, Numero = "900" }, new Via { Estacion = km, Numero = "NNN" });
+        db.InvZonas.Add(new InvZona { SedeId = db.InvSedes.Single(x => x.Codigo == "402").Id, Codigo = "600", Nombre = "Mi nombre" });
+        await db.SaveChangesAsync();
+
+        Assert.IsType<OkObjectResult>(await c.ImportarVias());
+        Assert.Equal(new[] { "402:600", "VIR:701", "VIR:NOR" },
+            db.InvZonas.Include(z => z.Sede).AsEnumerable().Select(z => $"{z.Sede.Codigo}:{z.Codigo}").Order().ToArray());
+        Assert.Equal("Mi nombre", db.InvZonas.Single(z => z.Codigo == "600").Nombre);       // lo editado no se pisa
+        Assert.Equal("Vía 701", db.InvZonas.Single(z => z.Codigo == "701").Nombre);
+
+        await c.ImportarVias();                                                              // repetir no duplica
+        Assert.Equal(3, db.InvZonas.Count());
+    }
+
+    [Fact]
+    public async Task El_hardware_exige_fecha_de_compra_garantia_y_costo_y_lo_demas_no()
+    {
+        var (db, c) = await Nuevo(nameof(El_hardware_exige_fecha_de_compra_garantia_y_costo_y_lo_demas_no));
+        var hw = Req(db);
+        Assert.IsType<BadRequestObjectResult>(await c.Crear(hw with { FechaCompra = null }));
+        Assert.IsType<BadRequestObjectResult>(await c.Crear(hw with { GarantiaFin = null }));
+        Assert.IsType<BadRequestObjectResult>(await c.Crear(hw with { Costo = null }));
+        Assert.IsType<BadRequestObjectResult>(await c.Crear(hw with { GarantiaFin = new DateTime(2023, 1, 1) }));   // antes de la compra
+        Assert.IsType<BadRequestObjectResult>(await c.Crear(hw with { FechaCompra = DateTime.Today.AddDays(5), GarantiaFin = DateTime.Today.AddYears(2) }));
+        Assert.IsType<BadRequestObjectResult>(await c.Crear(hw with { Moneda = "EUR" }));
+        Assert.IsType<CreatedResult>(await c.Crear(hw with { Moneda = "PEN" }));
+        Assert.Equal((1500m, "PEN"), (db.InvActivos.Single().Costo, db.InvActivos.Single().Moneda));
+
+        var licencia = db.InvCategorias.First(x => x.Tipo == "License").Id;
+        Assert.IsType<CreatedResult>(await c.Crear(hw with { CategoriaId = licencia, FechaCompra = null, GarantiaFin = null, Costo = null }));
     }
 
     [Fact]

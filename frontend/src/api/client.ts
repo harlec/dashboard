@@ -82,7 +82,7 @@ export const api = {
     request<ViaEvolucion>(`/discrepancias/via-evolucion?${new URLSearchParams(
       Object.fromEntries(Object.entries(p).filter(([,v]) => v != null && v !== '').map(([k,v]) => [k, String(v)]))
     )}`),
-  discrepanciasViaPares: (p: { estacion: string; via: string; periodo?: string; top?: number }) =>
+  discrepanciasViaPares: (p: { estacion: string; via: string; periodo?: string; top?: number; desde?: string; hasta?: string }) =>
     request<ConfusionPar[]>(`/discrepancias/via-pares?${new URLSearchParams(
       Object.fromEntries(Object.entries(p).filter(([,v]) => v != null && v !== '').map(([k,v]) => [k, String(v)]))
     )}`),
@@ -322,7 +322,7 @@ export interface DiscrepanciasDetalle {
   items: DiscrepanciaItem[]
 }
 export interface DiscrepanciasParams {
-  periodo?: string; estacion?: string; placa?: string; desde?: string; hasta?: string
+  periodo?: string; estacion?: string; via?: string; placa?: string; desde?: string; hasta?: string
   pagina?: number; porPagina?: number
 }
 

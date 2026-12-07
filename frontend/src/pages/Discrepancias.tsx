@@ -1,7 +1,8 @@
 import { useEffect, useState, useCallback, useMemo, useRef, type ReactNode, type CSSProperties } from 'react'
 import { api, type DiscrepanciasResumen, type DiscrepanciasDetalle, type DiscrepanciasAnalisis } from '../api/client'
 import { ESTACION_COLOR } from '../lib/theme'
-import { ScaledStage } from '../components/ScaledStage'
+import { ScaledPage } from '../components/ScaledStage'
+import { TodasViasTab, ViaTab, RegistrosTab, type FiltroPeriodo, type ViaElegida } from '../components/DiscrepanciasTabs'
 import { WallTopbar } from '../components/WallTopbar'
 
 // Fuente de verdad visual: design_handoff_monitoreo_funcional/pantallas/Discrepancias DAC v2.dc.html
@@ -43,7 +44,17 @@ function Panel({ children, style }: { children: ReactNode; style?: CSSProperties
   )
 }
 
+const TABS = [
+  ['resumen',   'Resumen'],
+  ['todas',     'Todas las Vías'],
+  ['porvia',    'Detalle por Vía'],
+  ['registros', 'Detalle de Registros'],
+] as const
+type Tab = typeof TABS[number][0]
+
 export function Discrepancias() {
+  const [tab, setTab]               = useState<Tab>('resumen')
+  const [viaElegida, setViaElegida] = useState<ViaElegida>({ estacion: '', via: '' })
   const [periodo, setPeriodo]       = useState<Periodo>('12h')
   const hoy = new Date().toISOString().slice(0, 10)
   const [desde, setDesde]           = useState(hoy)
@@ -74,7 +85,7 @@ export function Discrepancias() {
     if (rangoInvalido) return
     const id = seq.current
     try {
-      const d = await api.discrepanciasDetalle({ periodo, desde, hasta, pagina: 1, porPagina: 12 })
+      const d = await api.discrepanciasDetalle({ periodo, desde, hasta, pagina: 1, porPagina: 10 })
       if (id === seq.current) setDetalle(d)
     } catch { /* mantiene el último dato bueno */ }
   }, [periodo, desde, hasta, rangoInvalido])
@@ -95,6 +106,11 @@ export function Discrepancias() {
   useEffect(() => {
     api.discrepanciasAnalisis().then(setAnalisis).catch(() => {})
   }, [])
+
+  const filtro: FiltroPeriodo = useMemo(
+    () => periodo === 'rango' ? { periodo, desde, hasta } : { periodo },
+    [periodo, desde, hasta])
+  const verVia = (v: ViaElegida) => { setViaElegida(v); setTab('porvia') }
 
   // ── KPI ──────────────────────────────────────────────────────
   const ef = resumen?.efectividad ?? 0
@@ -202,7 +218,7 @@ export function Discrepancias() {
   }, [analisis?.porHora])
 
   return (
-    <ScaledStage>
+    <ScaledPage>
       <WallTopbar activo="Discrepancias" />
 
       {/* ── Título ─────────────────────────────────────────── */}
@@ -230,6 +246,26 @@ export function Discrepancias() {
         </div>
       </div>
 
+      {/* ── Pestañas ───────────────────────────────────────── */}
+      <div style={{ height: 38, flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 6 }}>
+        {TABS.map(([t, label]) => (
+          <div key={t} onClick={() => setTab(t)} style={{
+            padding: '9px 18px', borderRadius: 12, fontSize: 16, fontWeight: tab === t ? 600 : 500, cursor: 'pointer', whiteSpace: 'nowrap',
+            color: tab === t ? 'var(--tx)' : 'var(--tx-muted)',
+            background: tab === t ? 'light-dark(oklch(0.923 0.028 210 / 0.7), oklch(0.32 0.04 210 / 0.70))' : 'transparent',
+            boxShadow: tab === t ? 'inset 0 0 0 1px light-dark(oklch(0.565 0.099 200 / 0.32), oklch(0.70 0.09 200 / 0.32))' : 'none',
+          }}>{label}</div>
+        ))}
+      </div>
+
+      {tab !== 'resumen' && rangoInvalido && (
+        <div style={{ padding: 48, textAlign: 'center', color: gris, fontSize: 15 }}>Rango de fechas inválido: la fecha de inicio debe ser anterior o igual a la de fin.</div>
+      )}
+      {tab === 'todas' && !rangoInvalido && <TodasViasTab vias={resumen?.topVias ?? []} cargando={cargando} onVer={verVia} />}
+      {tab === 'porvia' && !rangoInvalido && <ViaTab filtro={filtro} vias={resumen?.topVias ?? []} cargando={cargando} elegida={viaElegida} onElegir={setViaElegida} />}
+      {tab === 'registros' && !rangoInvalido && <RegistrosTab filtro={filtro} />}
+
+      {tab === 'resumen' && (<>
       {/* ── KPI ────────────────────────────────────────────── */}
       <div style={{ height: 112, flex: '0 0 auto', display: 'grid', opacity: cargando ? 0.35 : 1, transition: 'opacity .2s', pointerEvents: cargando ? 'none' : undefined, gridTemplateColumns: '1.05fr 0.78fr 0.78fr 2.1fr', gap: 14 }}>
 
@@ -285,7 +321,7 @@ export function Discrepancias() {
       </div>
 
       {/* ── Fila 350: confusiones · tendencia · vías críticas ── */}
-      <div style={{ height: 350, flex: '0 0 auto', display: 'grid', opacity: cargando ? 0.35 : 1, transition: 'opacity .2s', gridTemplateColumns: '1fr 1.7fr 1.05fr', gap: 14 }}>
+      <div style={{ height: 324, flex: '0 0 auto', display: 'grid', opacity: cargando ? 0.35 : 1, transition: 'opacity .2s', gridTemplateColumns: '1fr 1.7fr 1.05fr', gap: 14 }}>
 
         <Panel>
           <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', flex: '0 0 auto' }}>
@@ -352,7 +388,7 @@ export function Discrepancias() {
             {vias.length === 0
               ? <div style={{ color: gris, fontSize: 13, textAlign: 'center' }}>Sin datos</div>
               : vias.map(v => (
-                <div key={v.rank} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <div key={v.rank} onClick={() => verVia({ estacion: v.est, via: v.via })} title="Ver detalle de esta vía" style={{ display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}>
                   <div style={{ width: 18, flex: '0 0 auto', fontSize: 13, fontWeight: 600, fontVariantNumeric: 'tabular-nums', color: 'var(--tx-dim)' }}>{v.rank}</div>
                   <div style={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 5 }}>
                     <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
@@ -376,7 +412,7 @@ export function Discrepancias() {
       </div>
 
       {/* ── Fila flex:1: panel conmutable · tasa de error por hora ── */}
-      <div style={{ flex: '1 1 auto', minHeight: 0, display: 'grid', gridTemplateColumns: '1.45fr 1fr', gap: 14 }}>
+      <div style={{ flex: '1 0 330px', display: 'grid', gridTemplateColumns: '1.45fr 1fr', gap: 14 }}>
 
         <Panel>
           <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', flex: '0 0 auto' }}>
@@ -453,6 +489,7 @@ export function Discrepancias() {
           </div>
         </Panel>
       </div>
-    </ScaledStage>
+      </>)}
+    </ScaledPage>
   )
 }

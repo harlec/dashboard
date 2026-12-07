@@ -34,6 +34,11 @@ services:
       ConnectionStrings__Default: "Server=sqlserver,1433;Database=red;User Id=sigma_app;Password=${DB_APP_PASSWORD};TrustServerCertificate=True"
       JWT_SECRET: ${JWT_SECRET}
       AGENT_API_KEY: ${AGENT_API_KEY}
+      # Postes SOS: token que manda la APK del celular dedicado (?k= o header X-Api-Key). Definirlo en .env (fuera de git);
+      # sin valor, los 3 endpoints de la APK responden 403. Generar uno largo: openssl rand -hex 32
+      PostesSos__ApiToken: ${POSTES_SOS_TOKEN:-}
+      PostesSos__DuracionMaxPosteSeg: ${POSTES_SOS_DURACION_MAX_SEG:-7}
+      PostesSos__HorasNoConfirmadoARojo: ${POSTES_SOS_HORAS_NO_CONFIRMADO:-6}
       CAM_EMAIL: ${CAM_EMAIL}
       CAM_PASSWORD: ${CAM_PASSWORD}
       CAM_EMAIL2: ${CAM_EMAIL2}

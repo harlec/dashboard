@@ -1,5 +1,6 @@
 import { XMarkIcon } from '@heroicons/react/24/outline'
 import type { ReactNode } from 'react'
+import { EnVentana } from '../EnVentana'
 
 interface Props {
   title: string
@@ -15,9 +16,10 @@ export function FormModal({ title, open, onClose, onSubmit, loading, children, s
   if (!open) return null
 
   return (
+    <EnVentana>
     <div className="fixed inset-0 bg-black/70 z-[1000] flex items-center justify-center p-4"
       onClick={onClose}>
-      <div className="bg-surface-2 rounded-2xl w-full max-w-lg shadow-2xl border border-[color:var(--line)]"
+      <div className="bg-surface-2 rounded-2xl w-full max-w-lg max-h-full flex flex-col shadow-2xl border border-[color:var(--line)]"
         onClick={e => e.stopPropagation()}>
 
         {/* Header */}
@@ -28,7 +30,7 @@ export function FormModal({ title, open, onClose, onSubmit, loading, children, s
         </div>
 
         {/* Body */}
-        <div className="px-5 py-4 flex flex-col gap-4">
+        <div className="px-5 py-4 flex flex-col gap-4 overflow-y-auto min-h-0">
           {children}
         </div>
 
@@ -45,6 +47,7 @@ export function FormModal({ title, open, onClose, onSubmit, loading, children, s
         </div>
       </div>
     </div>
+    </EnVentana>
   )
 }
 
