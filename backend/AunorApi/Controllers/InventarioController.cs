@@ -131,6 +131,25 @@ public partial class InventarioController(AppDbContext db, AuditService audit, I
         x.Dominio, x.Virtualizacion, x.HostId, x.InstaladoEnId, x.Operador,
     };
 
+    // Orden de la vista por clase: una columna propia, un atributo del JSON o "instalado en". null = orden por defecto.
+    IOrderedQueryable<InvActivo>? Ordenar(IOrderedQueryable<InvActivo> q, string? clave, bool desc)
+    {
+        if (string.IsNullOrWhiteSpace(clave) || !clave.All(c => char.IsAsciiLetterOrDigit(c) || c == '_')) return null;
+        IOrderedQueryable<InvActivo> Por<T>(System.Linq.Expressions.Expression<Func<InvActivo, T>> k) => desc ? q.ThenByDescending(k) : q.ThenBy(k);
+        return clave switch
+        {
+            "codigo" => Por(x => x.Codigo), "nombre" => Por(x => x.Nombre),
+            "marca" => Por(x => x.Marca), "modelo" => Por(x => x.Modelo), "serie" => Por(x => x.Serie),
+            "hostname" => Por(x => x.Hostname), "ip" => Por(x => x.Ip), "mac" => Por(x => x.Mac), "dominio" => Por(x => x.Dominio),
+            "numeroLinea" => Por(x => x.NumeroLinea), "operador" => Por(x => x.Operador), "planTarifario" => Por(x => x.PlanTarifario),
+            "centroCosto" => Por(x => x.CentroCosto), "codigoInventario" => Por(x => x.CodigoInventario),
+            "fechaCompra" => Por(x => x.FechaCompra), "garantiaFin" => Por(x => x.GarantiaFin), "costo" => Por(x => x.Costo),
+            "ubicacion" => Por(x => x.Sede.Nombre + " " + (x.ZonaTexto ?? "")), "estado" => Por(x => x.Estado),
+            "instalado_en" => Por(x => db.InvActivos.Where(h => h.Id == x.InstaladoEnId).Select(h => h.Codigo).FirstOrDefault()),
+            _ => Por(x => AppDbContext.JsonValue(x.Atributos, "$." + clave)),
+        };
+    }
+
     // Códigos de los servidores físicos donde corren las máquinas virtuales de la lista
     async Task<Dictionary<int, string>> CodigosDeHost(IEnumerable<InvActivo> filas)
     {
@@ -185,15 +204,17 @@ public partial class InventarioController(AppDbContext db, AuditService audit, I
     public async Task<IActionResult> Activos(
         [FromQuery] string? q, [FromQuery] string? tipo, [FromQuery] int? sedeId, [FromQuery] int? categoriaId,
         [FromQuery] string? estado, [FromQuery] int? personaId, [FromQuery] string? operador,
-        [FromQuery] int? claseId, [FromQuery] string? criticidad, [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
+        [FromQuery] int? claseId, [FromQuery] string? criticidad, [FromQuery] string? orden, [FromQuery] string? dir,
+        [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
     {
         pageSize = Math.Clamp(pageSize, 1, 100); page = Math.Max(1, page);
         var query = Filtrar(q, tipo, sedeId, categoriaId, estado, personaId, operador, claseId, criticidad);
         var total = await query.CountAsync();
         // Lo que coincide por código o número exacto va primero; después, lo instalado en ello
         var t = q?.Trim() ?? "";
-        var filas = await ConRelaciones(query).OrderBy(x => x.Codigo == t || x.NumeroLinea == t ? 0 : 1)
-            .ThenByDescending(x => x.CreadoEn).ThenByDescending(x => x.Id)
+        var conExacto = ConRelaciones(query).OrderBy(x => x.Codigo == t || x.NumeroLinea == t ? 0 : 1);
+        var filas = await (Ordenar(conExacto, orden, dir == "desc") ?? conExacto.ThenByDescending(x => x.CreadoEn))
+            .ThenByDescending(x => x.Id)
             .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
         var hosts = await CodigosDeHost(filas);
         return Ok(new { total, page, pageSize, items = filas.Select(Proyectar), hosts, contenedores = await Contenedores(filas) });

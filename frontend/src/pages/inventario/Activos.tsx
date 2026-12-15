@@ -14,6 +14,8 @@ const OPERADORES = ['Bitel', 'Claro', 'Entel', 'Movistar']
 // [›] · Código · Elemento · Ubicación · Custodio · Estado · Criticidad · [⋯]
 const COLUMNAS = '36px 128px minmax(0,2.4fr) minmax(0,1.3fr) minmax(0,1.1fr) 136px 80px 40px'
 const ENCABEZADOS = ['', 'Código', 'Elemento', 'Ubicación', 'Custodio', 'Estado', 'Criticidad', '']
+// Vista por clase: [›] · Código · Nombre · columnas de la clase · Ubicación · Estado · Criticidad · [⋯]
+const columnasClase = (n: number) => `36px 128px minmax(0,1.5fr) repeat(${n}, minmax(0,1fr)) minmax(0,1.2fr) 136px 80px 40px`
 
 // Colores del tema (theme.css): estado con punto y criticidad en texto
 const ESTADO_TONO: Record<string, string> = { 'En uso': '--c-ok', 'En stock': '--c-info', 'En reparación': '--c-warn' }
@@ -30,7 +32,8 @@ const fechaCorta = (iso: string) => { const [a, m, d] = iso.slice(0, 10).split('
 
 // Valor de un atributo de la clase para un activo de la lista
 function valorAtributo(a: Activo, d: AtributoDef, contenedores: Record<number, string>): string | null {
-  if (d.origen === 'rel') return d.clave === 'instalado_en' && a.instaladoEnId ? (contenedores[a.instaladoEnId] ?? '').split(' › ')[0] || null : null
+  // "Nombre (CÓDIGO) › punto" → CÓDIGO
+  if (d.origen === 'rel') return d.clave === 'instalado_en' && a.instaladoEnId ? /\(([^)]+)\)/.exec(contenedores[a.instaladoEnId] ?? '')?.[1] ?? null : null
   let v: unknown
   if (d.origen === 'col') v = (a as unknown as Record<string, unknown>)[d.clave]
   else { try { v = a.atributos ? (JSON.parse(a.atributos) as Record<string, unknown>)[d.clave] : null } catch { v = null } }
@@ -51,6 +54,7 @@ export function Activos({ cat }: { cat: Catalogos }) {
   const filtros: Filtros = {
     q: leer('q'), claseId: clase?.id ?? '', categoriaId: numero('categoria'), sedeId: numero('sede'), estado: leer('estado'),
     criticidad: leer('criticidad'), personaId: numero('custodio'),
+    orden: clase ? leer('orden') : '', dir: clase && leer('dir') === 'desc' ? 'desc' : '',
   }
   const page = Math.max(1, +leer('pagina') || 1)
   const clave = JSON.stringify(filtros)
@@ -155,6 +159,26 @@ export function Activos({ cat }: { cat: Catalogos }) {
     return [a.categoria, ...valores].filter(Boolean).join(' · ')
   }
 
+  // Columnas propias de la clase elegida (en_lista 1-4)
+  const colsClase = clase ? clase.atributos.filter(d => d.en_lista).sort((x, y) => x.en_lista! - y.en_lista!).slice(0, 4) : []
+  const columnas = clase ? columnasClase(colsClase.length) : COLUMNAS
+  const ordenar = (k: string) => setP({ orden: k, dir: filtros.orden === k && filtros.dir !== 'desc' ? 'desc' : '' }, true)
+  const Orden = ({ k, children }: { k: string; children: string }) => {
+    const activo = filtros.orden === k
+    return (
+      <button onClick={() => ordenar(k)} aria-sort={activo ? (filtros.dir === 'desc' ? 'descending' : 'ascending') : undefined}
+        style={{ background: 'none', border: 0, padding: 0, font: 'inherit', letterSpacing: 'inherit', textTransform: 'inherit', textAlign: 'left', cursor: 'pointer',
+          color: activo ? 'light-dark(oklch(0.38 0.11 195), oklch(0.85 0.10 195))' : 'inherit' }}>
+        {children} <span aria-hidden>{activo ? (filtros.dir === 'desc' ? '↓' : '↑') : '↕'}</span>
+      </button>
+    )
+  }
+  const encabezados = clase
+    ? [<span key="x" />, <Orden key="c" k="codigo">Código</Orden>, <Orden key="n" k="nombre">Nombre</Orden>,
+       ...colsClase.map(d => <Orden key={d.clave} k={d.clave}>{d.etiqueta}</Orden>),
+       <Orden key="u" k="ubicacion">Ubicación</Orden>, <Orden key="e" k="estado">Estado</Orden>, <span key="k">Criticidad</span>, <span key="m" />]
+    : ENCABEZADOS.map((h, i) => <span key={i}>{h}</span>)
+
   const total = data?.total ?? 0
   const paginas = Math.max(1, Math.ceil(total / POR_PAGINA))
   const descripcion = [
@@ -183,7 +207,7 @@ export function Activos({ cat }: { cat: Catalogos }) {
       <div role="tablist" aria-label="Clase de CI" className="flex flex-wrap" style={{ gap: 4, padding: '6px 12px 0', borderBottom: '1px solid var(--line)' }}>
         {pestañas.map(t => (
           <button key={t.clave} role="tab" className="inv-tab" aria-selected={(clase?.clave ?? '') === t.clave}
-            onClick={() => setP({ clase: t.clave, categoria: '' })}>
+            onClick={() => setP({ clase: t.clave, categoria: '', orden: '', dir: '' })}>
             {t.nombre}<span className="inv-tab-n">{t.n?.toLocaleString('es-PE') ?? '–'}</span>
           </button>
         ))}
@@ -204,11 +228,16 @@ export function Activos({ cat }: { cat: Catalogos }) {
           opciones={[{ id: '', texto: 'Todos' }, { id: 0, texto: 'Sin asignar' }, ...personas.map(p => ({ id: p.id, texto: `${p.apellidos} ${p.nombres}`.trim() }))]} /></Campo>
       </div>
 
+      {clase && (
+        <div className="bit-note" style={{ padding: '9px 16px', borderBottom: '1px solid var(--line)', background: 'light-dark(oklch(0.93 0.045 195 / 0.5), oklch(0.32 0.06 195 / 0.18))' }}>
+          <b style={{ color: 'light-dark(oklch(0.38 0.11 195), oklch(0.85 0.10 195))' }}>Vista {clase.nombre}:</b> columnas propias de la clase. Haz clic en un encabezado para ordenar.
+        </div>
+      )}
       {err && <div role="alert" className="bit-error" style={{ margin: '12px 16px 0' }}>{err}</div>}
 
       <div style={{ padding: '0 12px' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: COLUMNAS, gap: 12, padding: '10px 4px', fontSize: 12, fontWeight: 600, letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--tx-dim)', borderBottom: '1px solid var(--line)' }}>
-          {ENCABEZADOS.map((h, i) => <div key={i}>{h}</div>)}
+        <div style={{ display: 'grid', gridTemplateColumns: columnas, gap: 12, alignItems: 'center', padding: '10px 4px', fontSize: 12, fontWeight: 600, letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--tx-dim)', borderBottom: '1px solid var(--line)' }}>
+          {encabezados}
         </div>
 
         {items.map(a => {
@@ -218,7 +247,7 @@ export function Activos({ cat }: { cat: Catalogos }) {
           const det = detalles[a.id]
           return (
             <div key={a.id} id={`ci-${a.id}`} style={{ borderBottom: '1px solid var(--line)', background: abierto ? 'rgb(var(--ov) / 0.025)' : undefined }}>
-              <div style={{ display: 'grid', gridTemplateColumns: COLUMNAS, gap: 12, alignItems: 'center', padding: '9px 4px', fontSize: 15, color: 'var(--tx)' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: columnas, gap: 12, alignItems: 'center', padding: '9px 4px', fontSize: 15, color: 'var(--tx)' }}>
                 <button className="inv-icon-btn" aria-expanded={abierto} aria-label={`Ver más de ${a.codigo}`} onClick={() => alternar(a.id)}>
                   <ChevronRightIcon aria-hidden style={{ width: 16, height: 16, transform: abierto ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }} />
                 </button>
@@ -229,10 +258,17 @@ export function Activos({ cat }: { cat: Catalogos }) {
                     {!clase && claseA && <span className="inv-badge">{claseA.nombre}</span>}
                     {a.posibleDuplicado && <span className="inv-badge inv-badge-warn" title="Mismo número de línea o serie que otro registro">REPETIDO</span>}
                   </div>
-                  <div className="bit-note" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={resumen(a)}>{resumen(a)}</div>
+                  {clase
+                    ? <div className="bit-note">{a.categoria}</div>
+                    : <div className="bit-note" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={resumen(a)}>{resumen(a)}</div>}
                 </div>
+                {colsClase.map(d => {
+                  const v = valorAtributo(a, d, data?.contenedores ?? {})
+                  return <div key={d.clave} className="inv-mono" title={v ?? undefined}
+                    style={{ minWidth: 0, fontSize: 13, color: v ? 'var(--tx-2)' : 'var(--tx-dim)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{v ?? '—'}</div>
+                })}
                 <div style={{ minWidth: 0 }}>{a.sede}<div className="bit-note" style={{ overflowWrap: 'anywhere' }}>{[a.zona, a.zonaTexto].filter(Boolean).join(' · ')}</div></div>
-                <div style={{ minWidth: 0, fontSize: 14, color: custodio ? 'var(--tx)' : 'var(--tx-muted)', overflowWrap: 'anywhere' }}>{custodio ?? 'Sin asignar'}</div>
+                {!clase && <div style={{ minWidth: 0, fontSize: 14, color: custodio ? 'var(--tx)' : 'var(--tx-muted)', overflowWrap: 'anywhere' }}>{custodio ?? 'Sin asignar'}</div>}
                 <div><EstadoBadge estado={a.estado} /></div>
                 <div style={{ fontSize: 14, fontWeight: 600, color: CRITICIDAD_COLOR[a.criticidad] ?? 'var(--tx)' }}>{a.criticidad}</div>
                 <div style={{ position: 'relative' }} onMouseDown={e => e.stopPropagation()}>

@@ -74,6 +74,7 @@ export interface Resumen {
 export interface Filtros {
   q?: string; tipo?: string; claseId?: number | ''; sedeId?: number | ''; categoriaId?: number | ''; estado?: string
   criticidad?: string; personaId?: number | ''; operador?: string
+  orden?: string; dir?: '' | 'asc' | 'desc'   // vista por clase: clave del atributo por el que se ordena
 }
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
@@ -101,7 +102,7 @@ export const inventarioApi = {
   editar: (id: number, a: ActivoInput) => req<{ id: number }>(`/activos/${id}`, cuerpo('PUT', a)),
   eliminar: (id: number) => req<void>(`/activos/${id}`, { method: 'DELETE' }),
   retirar: (id: number) => req<{ id: number; codigo: string }>(`/activos/${id}/retirar`, { method: 'POST' }),
-  conteos: (f: Filtros) => req<{ total: number; porClase: { claseId: number | null; total: number }[] }>(`/activos/conteos?${qs({ ...f, claseId: undefined })}`),
+  conteos: (f: Filtros) => req<{ total: number; porClase: { claseId: number | null; total: number }[] }>(`/activos/conteos?${qs({ ...f, claseId: undefined, orden: undefined, dir: undefined })}`),
   detalle: (id: number) => req<Detalle>(`/activos/${id}/detalle`),
   conciliacionPostesSos: () => req<{ postesActivos: number; coinciden: number; filas: FilaConciliacion[] }>('/conciliacion/postes-sos'),
   exportarUrl: (f: Filtros) => `${BASE}/exportar?${qs(f)}`,

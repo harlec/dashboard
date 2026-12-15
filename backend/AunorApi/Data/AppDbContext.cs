@@ -51,8 +51,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<NetSampleHora>     NetSamplesHora     { get; set; }
     public DbSet<NetAlert>          NetAlerts          { get; set; }
 
+    // JSON_VALUE de SQL Server: ordenar o filtrar por un atributo guardado en InvActivo.Atributos
+    public static string? JsonValue(string? json, string ruta) => throw new NotSupportedException("Solo en consultas");
+
     protected override void OnModelCreating(ModelBuilder m)
     {
+        m.HasDbFunction(typeof(AppDbContext).GetMethod(nameof(JsonValue))!).HasName("JSON_VALUE").IsBuiltIn();
         m.Entity<Estacion>(e => { e.ToTable("estaciones"); e.HasKey(x => x.Id); e.Property(x => x.Id).HasColumnName("id"); e.Property(x => x.Nombre).HasColumnName("nombre"); e.Property(x => x.Codigo).HasColumnName("codigo"); e.Property(x => x.Descripcion).HasColumnName("descripcion"); e.Property(x => x.Activo).HasColumnName("activo"); e.Property(x => x.CreadoEn).HasColumnName("creado_en"); });
 
         m.Entity<Via>(e => { e.ToTable("vias"); e.HasKey(x => x.Id); e.Property(x => x.Id).HasColumnName("id"); e.Property(x => x.EstacionId).HasColumnName("estacion_id"); e.Property(x => x.Numero).HasColumnName("numero"); e.Property(x => x.Nombre).HasColumnName("nombre"); e.Property(x => x.Activo).HasColumnName("activo"); e.Property(x => x.CreadoEn).HasColumnName("creado_en"); e.HasOne(x => x.Estacion).WithMany(x => x.Vias).HasForeignKey(x => x.EstacionId); });
