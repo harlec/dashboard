@@ -148,7 +148,7 @@ export function Activos({ cat }: { cat: Catalogos }) {
 
   const categoriasFiltro = cat.categorias.filter(c => (!clase || c.claseId === clase.id) && (c.activo || c.id === filtros.categoriaId))
   const nombreEstado = (id: string) => cat.estados.find(e => e.id === id)?.nombre ?? id
-  const conteoDe = (claseId: number) => conteos?.porClase.find(p => p.claseId === claseId)?.total
+  const conteoDe = (claseId: number) => conteos ? conteos.porClase.find(p => p.claseId === claseId)?.total ?? 0 : undefined
   const pestañas = [{ clave: '', nombre: 'Todos', n: conteos?.total }, ...cat.clases.map(c => ({ clave: c.clave, nombre: c.nombre, n: conteoDe(c.id) }))]
 
   // Atributos 1-3 de la clase para la línea gris bajo el nombre
@@ -214,7 +214,7 @@ export function Activos({ cat }: { cat: Catalogos }) {
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '2.2fr 1fr 1fr 1fr 1fr 1fr', gap: 10, padding: 16, borderBottom: '1px solid var(--line)' }}>
-        <Campo label="Buscar"><input type="search" className="bit-input w-full" placeholder="Código, nombre, serie, IP, línea, custodio, zona…"
+        <Campo label="Buscar"><input type="search" className="bit-input w-full" placeholder="Código, nombre, serie, IP, línea, custodio, zona… (palabras combinadas; "frase exacta")"
           value={q} onChange={e => setQ(e.target.value)} /></Campo>
         <Campo label="Categoría"><Combo value={filtros.categoriaId ?? ''} onChange={v => setP({ categoria: v })}
           opciones={[{ id: '', texto: 'Todas' }, ...categoriasFiltro.map(c => ({ id: c.id, texto: c.nombre }))]} /></Campo>

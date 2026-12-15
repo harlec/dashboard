@@ -100,9 +100,10 @@ public partial class InventarioController(AppDbContext db, AuditService audit, I
         if (personaId == 0)                     r = r.Where(x => x.PersonaId == null && x.CustodioArea == null);
         else if (personaId is { } p)            r = r.Where(x => x.PersonaId == p);
         if (!string.IsNullOrWhiteSpace(operador)) r = r.Where(x => x.Operador == operador);
-        if (!string.IsNullOrWhiteSpace(q))
+        // Cada palabra se busca por separado y deben cumplirse todas: "claro sos" = operador Claro y algo con SOS.
+        // Entre comillas va como frase: entel "MON 32"
+        foreach (var t in Terminos(q))
         {
-            var t = q.Trim();
             // Equipos o puntos que coinciden por nombre, código o categoría (poste SOS, puente…): también salen
             // lo instalado en ellos y lo instalado en lo que está en ellos (punto → router → línea)
             var coinciden = db.InvActivos.Where(h => !h.Eliminado && (h.Codigo.Contains(t) || h.Nombre.Contains(t) || h.Categoria.Nombre.Contains(t)))
@@ -117,6 +118,10 @@ public partial class InventarioController(AppDbContext db, AuditService audit, I
         }
         return r;
     }
+
+    static IEnumerable<string> Terminos(string? q) => System.Text.RegularExpressions.Regex.Matches(q ?? "", "\"([^\"]+)\"|(\\S+)")
+        .Select(m => (m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value).Trim().Trim('"'))
+        .Where(t => t.Length > 0).Distinct().Take(8);
 
     static IQueryable<InvActivo> ConRelaciones(IQueryable<InvActivo> q) =>
         q.Include(x => x.Categoria).Include(x => x.Sede).Include(x => x.Zona).Include(x => x.Persona);
