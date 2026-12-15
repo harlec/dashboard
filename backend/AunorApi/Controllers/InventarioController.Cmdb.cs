@@ -142,9 +142,24 @@ public partial class InventarioController
         var antes = a.Estado;
         a.Estado = R.Retirado; a.ModificadoEn = DateTime.Now;
         RegistrarHistorial(a.Id, "retiro", new Dictionary<string, string?[]> { ["estado"] = [antes, R.Retirado] });
+        await MarcarDuplicados(a.Id, a.NumeroLinea, a.Serie);
         await db.SaveChangesAsync();
         await audit.RegistrarAsync("INVENTARIO_RETIRADO", $"activo:{id}", a.Codigo);
         return Ok(new { a.Id, a.Codigo });
+    }
+
+    // "Posible duplicado" = otro CI vigente con el mismo número de línea o la misma serie. Se recalcula para el
+    // activo y para todos los que comparten (o compartían) esos valores. Lo retirado o eliminado no cuenta.
+    async Task MarcarDuplicados(int activoId, params string?[] valores)
+    {
+        var vals = valores.Where(v => !string.IsNullOrWhiteSpace(v)).Select(v => v!).Distinct().ToList();
+        var afectados = await db.InvActivos.Where(x => x.Id == activoId
+            || (x.NumeroLinea != null && vals.Contains(x.NumeroLinea)) || (x.Serie != null && vals.Contains(x.Serie))).ToListAsync();
+        // Incluye los cambios aún no guardados de este pedido (EF devuelve las mismas instancias en seguimiento)
+        static bool Vigente(InvActivo x) => !x.Eliminado && x.Estado != R.Retirado;
+        foreach (var x in afectados)
+            x.PosibleDuplicado = Vigente(x) && afectados.Any(o => o.Id != x.Id && Vigente(o)
+                && ((x.NumeroLinea != null && o.NumeroLinea == x.NumeroLinea) || (!string.IsNullOrWhiteSpace(x.Serie) && o.Serie == x.Serie)));
     }
 
     void RegistrarHistorial(int activoId, string accion, object? detalle) => db.InvHistorial.Add(new InvHistorial

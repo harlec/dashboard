@@ -640,7 +640,8 @@ function FormActivo({ cat, personas, activo, onClose, onGuardado }: {
       centroCosto: o(f.centroCosto), numeroLinea: o(f.numeroLinea), planTarifario: o(f.planTarifario),
       dominio: o(f.dominio), virtualizacion: f.virtualizacion, hostId: virtual ? f.hostId || null : null,
       instaladoEnId: f.instaladoEnId || null, operador: o(f.operador),
-      zonaTexto: o(f.zonaTexto), custodioArea: f.personaId ? null : o(f.custodioArea),
+      // Se envían siempre (vacío = borrar): el backend conserva el valor solo si el campo no llega
+      zonaTexto: f.zonaTexto.trim(), custodioArea: f.personaId ? null : f.custodioArea.trim(),
       atributos: Object.fromEntries(atributosJson.map(d => [d.clave, attrs[d.clave] ?? ''])),
     }
     // Lo que la categoría oculta no se toca: conserva lo que el activo ya tenía

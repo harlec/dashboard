@@ -132,6 +132,7 @@ public partial class InventarioController
         var antes = Foto(a);
         a.Estado = r.Estado; a.ModificadoEn = DateTime.Now;
         await RegistrarCambios(a, antes);
+        await MarcarDuplicados(a.Id, a.NumeroLinea, a.Serie);
         await db.SaveChangesAsync();
         await audit.RegistrarAsync("INVENTARIO_MODIFICADO", $"activo:{id}", $"{a.Codigo} estado {r.Estado}");
         return Ok(new { a.Id, a.Codigo });

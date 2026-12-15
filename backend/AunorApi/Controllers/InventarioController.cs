@@ -284,8 +284,10 @@ public partial class InventarioController(AppDbContext db, AuditService audit, I
             (a.Marca, a.Modelo, a.Serie, a.CodigoInventario, a.FechaCompra, a.GarantiaFin, a.Costo) = (null, null, null, null, null, null, null);
         a.CentroCosto = Limpio(r.CentroCosto); a.NumeroLinea = Limpio(r.NumeroLinea); a.PlanTarifario = Limpio(r.PlanTarifario);
         a.InstaladoEnId = r.InstaladoEnId; a.Operador = Limpio(r.Operador);
-        a.ZonaTexto = Limpio(r.ZonaTexto);
-        a.CustodioArea = r.PersonaId is null ? Limpio(r.CustodioArea) : null;   // persona o área, no ambas
+        // Sin el campo (null) se conserva; vacío lo borra. Así una pantalla que no los envía no los pierde.
+        if (r.ZonaTexto is not null) a.ZonaTexto = Limpio(r.ZonaTexto);
+        if (r.PersonaId is not null) a.CustodioArea = null;                      // persona o área, no ambas
+        else if (r.CustodioArea is not null) a.CustodioArea = Limpio(r.CustodioArea);
     }
 
     // Dos equipos con la misma serie y marca suelen ser un alta repetida
@@ -352,6 +354,7 @@ public partial class InventarioController(AppDbContext db, AuditService audit, I
             catch (DbUpdateException) when (intento < 3 && r.Correlativo is null) { }
         }
         RegistrarHistorial(activo.Id, "alta", null);
+        await MarcarDuplicados(activo.Id, activo.NumeroLinea, activo.Serie);
         await db.SaveChangesAsync();
         await audit.RegistrarAsync("INVENTARIO_ALTA", $"activo:{activo.Id}", activo.Codigo);
         return Created($"/api/inventario/activos/{activo.Id}", new { activo.Id, activo.Codigo });
@@ -375,12 +378,14 @@ public partial class InventarioController(AppDbContext db, AuditService audit, I
         if (Limpio(r.NumeroLinea) is not null && await EquiposEn(id) > 0) return Mal("Tiene equipos instalados: no puede ser una línea");
 
         var antes = Foto(activo);
+        var (lineaAntes, serieAntes) = (activo.NumeroLinea, activo.Serie);
         activo.CategoriaId = r.CategoriaId; activo.SedeId = r.SedeId; activo.ZonaId = r.ZonaId;
         Copiar(activo, r);
         if (activo.Nombre == "") activo.Nombre = cat!.Nombre;
         if (await AplicarAtributos(activo, r.Atributos) is { } ea) return Mal(ea);
         activo.ModificadoEn = DateTime.Now;
         await RegistrarCambios(activo, antes);
+        await MarcarDuplicados(activo.Id, activo.NumeroLinea, activo.Serie, lineaAntes, serieAntes);
         await db.SaveChangesAsync();
         await audit.RegistrarAsync("INVENTARIO_MODIFICADO", $"activo:{id}", activo.Codigo);
         return Ok(new { activo.Id, activo.Codigo });
@@ -396,6 +401,7 @@ public partial class InventarioController(AppDbContext db, AuditService audit, I
         if (await EquiposEn(id) is > 0 and var dentro)
             return Mal($"Tiene {dentro} equipo(s) o línea(s) instalados: muévelos antes de quitarlo");
         activo.Eliminado = true; activo.ModificadoEn = DateTime.Now;
+        await MarcarDuplicados(activo.Id, activo.NumeroLinea, activo.Serie);
         await db.SaveChangesAsync();
         await audit.RegistrarAsync("INVENTARIO_ELIMINADO", $"activo:{id}", activo.Codigo);
         return NoContent();
