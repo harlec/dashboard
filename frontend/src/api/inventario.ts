@@ -25,7 +25,7 @@ export interface Detalle {
 // Datos en vivo del módulo Postes SOS para un poste, su módulo CAPE o el chip del módulo
 export interface Monitoreo {
   poste: number | null; aviso: string | null; activo?: boolean
-  estado?: 'ACTIVO' | 'ACTIVO_SIN_SMS' | 'SIN_COMUNICACION' | 'NO_CONFIRMADO' | 'VERIFICANDO'; estadoTexto?: string
+  estado?: 'ACTIVO' | 'ACTIVO_SIN_SMS' | 'SIN_COMUNICACION' | 'NO_CONFIRMADO' | 'VERIFICANDO' | 'VIVO_SIN_SMS'; estadoTexto?: string
   ultimoSms?: string | null; minSinSms?: number | null; senal?: number | null; bateria?: number | null; batMin?: number | null; batMax?: number | null
   llamadaFecha?: string | null; llamadaOk?: boolean | null; llamadaDuracionSeg?: number | null
   telefonoPoste?: string | null; telefonoInventario?: string | null

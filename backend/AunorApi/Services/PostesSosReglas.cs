@@ -4,7 +4,8 @@ using AunorApi.Models;
 
 namespace AunorApi.Services;
 
-public enum PosteEstado { Activo, ActivoSinSms, SinComunicacion, NoConfirmado, Verificando }
+// VivoSinSms: contesta la llamada en el rango del poste pero lleva horas sin SMS (o nunca mandó): revisar chip o módulo
+public enum PosteEstado { Activo, ActivoSinSms, SinComunicacion, NoConfirmado, Verificando, VivoSinSms }
 
 // Parámetros (sección "PostesSos" de appsettings). UmbralSinSmsMin debe ser mayor que el periodo real del heartbeat.
 public class PostesSosOpciones
@@ -18,6 +19,11 @@ public class PostesSosOpciones
     public int DuracionMaxPosteSeg { get; set; } = 7;        // una llamada "contestada" más larga puede ser el buzón de voz
     public int HorasNoConfirmadoARojo { get; set; } = 6;
     public int MaxPorCiclo { get; set; } = 8;
+    public int HorasSinSmsAviso { get; set; } = 24;          // contesta pero sin SMS más de esto (o nunca): "vivo sin SMS"
+    public int RecheckCaidoMin { get; set; } = 360;          // caído hace más de HorasSinSmsAviso: solo se vuelve a probar cada 6 h
+    public int RecheckVivoSinSmsMin { get; set; } = 180;     // vivo sin SMS: ya se sabe que contesta, se confirma cada 3 h
+    public int LlamadasPerfil { get; set; } = 20;            // perfil de respuesta: últimas N llamadas contestadas
+    public int MinLlamadasPerfil { get; set; } = 5;          // con menos, no hay perfil (se usa la regla general)
 }
 
 public readonly record struct LecturaSms(int? Poste, int? Senal, decimal? Bateria, decimal? BatMax = null, decimal? BatMin = null);
@@ -69,12 +75,49 @@ public static partial class PostesSosReglas
         if (sinSms <= o.UmbralSinSmsMin) return false;                 // el SMS está al día
         if (desde is null) return true;                                // nunca se le ha llamado
         if (sinSms is not null && desde > sinSms) return true;         // la llamada es anterior al último SMS
+        // Estados ya conocidos y estables: se llama menos para dedicar los ciclos a los postes en duda
+        var estado = Estado(p, ahora, o);
+        if (estado == PosteEstado.SinComunicacion && SinSmsLargo(p, ahora, o)) return desde >= o.RecheckCaidoMin;
+        if (estado == PosteEstado.VivoSinSms) return desde >= o.RecheckVivoSinSmsMin;
         if (p.LlamadaOk == true) return desde >= o.RecheckOkMin;
         if (p.LlamadaIntentos < o.MaxIntentos) return desde >= o.ReintentoFalloMin;
         return desde >= o.RecheckFalloMin;
     }
 
+    // Fracción de llamadas contestadas que duraron como contesta un poste (≤ DuracionMaxPosteSeg); null = pocas llamadas
+    public static double? Perfil(IEnumerable<int> duracionesContestadas, PostesSosOpciones o)
+    {
+        var d = duracionesContestadas.Take(o.LlamadasPerfil).ToList();
+        return d.Count < o.MinLlamadasPerfil ? null : (double)d.Count(x => x <= o.DuracionMaxPosteSeg) / d.Count;
+    }
+
+    // Poste "lento": ya mandó SMS alguna vez y normalmente contesta en 8–9 s, como el buzón
+    public static bool EsLento(PosteSos p) => p.UltimoSms != null && p.FraccionCortas is < 0.5;
+
+    // Lleva más de HorasSinSmsAviso sin SMS, o nunca mandó uno
+    static bool SinSmsLargo(PosteSos p, DateTime ahora, PostesSosOpciones o) =>
+        Min(p.UltimoSms, ahora) is not { } m || m > o.HorasSinSmsAviso * 60;
+
     public static PosteEstado Estado(PosteSos p, DateTime ahora, PostesSosOpciones o)
+    {
+        // Contesta en el rango del poste (llamada posterior al último SMS) pero hace mucho que no manda SMS:
+        // el poste está vivo y el problema es el envío. Se mantiene entre llamadas (se confirma cada RecheckVivoSinSmsMin).
+        var sinSms = Min(p.UltimoSms, ahora); var desde = Min(p.LlamadaFecha, ahora);
+        var contestoDespuesDelSms = p.LlamadaOk == true && desde is not null && (sinSms is null || desde < sinSms);
+        if (SinSmsLargo(p, ahora, o) && contestoDespuesDelSms && !EsPosibleBuzon(p.LlamadaDuracionSeg, o)
+            && desde <= o.RecheckVivoSinSmsMin + 15)
+            return PosteEstado.VivoSinSms;
+        var e = EstadoAutomatico(p, ahora, o);
+        // Poste lento: su respuesta normal dura lo mismo que un buzón. Mientras no pase HorasSinSmsAviso sin SMS, la llamada
+        // larga contestada cuenta como respuesta (evita naranjas y rojos falsos cuando se pierde un SMS). Después ya no se
+        // puede distinguir del buzón y sigue la regla general.
+        if (e is PosteEstado.NoConfirmado or PosteEstado.SinComunicacion && EsLento(p) && !SinSmsLargo(p, ahora, o)
+            && contestoDespuesDelSms && desde <= o.RecheckOkMin + 15 && !FalloConfirmado(p, ahora, o))
+            return PosteEstado.ActivoSinSms;
+        return e;
+    }
+
+    static PosteEstado EstadoAutomatico(PosteSos p, DateTime ahora, PostesSosOpciones o)
     {
         var sinSms = Min(p.UltimoSms, ahora);
         var desde = Min(p.LlamadaFecha, ahora);
@@ -92,8 +135,10 @@ public static partial class PostesSosReglas
     public static bool SinComunicacionProbable(PosteSos p, DateTime ahora, PostesSosOpciones o) =>
         Estado(p, ahora, o) == PosteEstado.SinComunicacion && !FalloConfirmado(p, ahora, o);
 
+    // Si ya lleva mucho sin SMS, el fallo se mantiene hasta el siguiente intento (cada RecheckCaidoMin)
     static bool FalloConfirmado(PosteSos p, DateTime ahora, PostesSosOpciones o) =>
-        p.LlamadaOk != true && p.LlamadaIntentos >= o.MaxIntentos && Min(p.LlamadaFecha, ahora) <= o.RecheckFalloMin + 15;
+        p.LlamadaOk != true && p.LlamadaIntentos >= o.MaxIntentos
+        && Min(p.LlamadaFecha, ahora) <= (SinSmsLargo(p, ahora, o) ? o.RecheckCaidoMin : o.RecheckFalloMin) + 15;
 
     // Inicio de la racha "posible buzón" vigente: un SMS posterior la anula
     static DateTime? NoConfirmadoVigente(PosteSos p) =>
@@ -118,6 +163,7 @@ public static partial class PostesSosReglas
         PosteEstado.ActivoSinSms => "ACTIVO_SIN_SMS",
         PosteEstado.SinComunicacion => "SIN_COMUNICACION",
         PosteEstado.NoConfirmado => "NO_CONFIRMADO",
+        PosteEstado.VivoSinSms => "VIVO_SIN_SMS",
         _ => "VERIFICANDO",
     };
 }

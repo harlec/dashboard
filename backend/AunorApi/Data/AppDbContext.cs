@@ -45,6 +45,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<InvHistorial>      InvHistorial       { get; set; }
     public DbSet<PosteSos>          PostesSos          { get; set; }
     public DbSet<PosteSosLlamada>   PostesSosLlamadas  { get; set; }
+    public DbSet<PosteSosSms>       PostesSosSms       { get; set; }
     public DbSet<NetDevice>         NetDevices         { get; set; }
     public DbSet<NetLink>           NetLinks           { get; set; }
     public DbSet<NetSample>         NetSamples         { get; set; }
@@ -169,6 +170,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(x => x.TelefonoSms).HasMaxLength(20); e.Property(x => x.NumeroLlamada).HasMaxLength(20);
             e.Property(x => x.Bateria).HasPrecision(4, 1);
             e.Property(x => x.BatMax).HasPrecision(4, 1); e.Property(x => x.BatMin).HasPrecision(4, 1);
+        });
+        m.Entity<PosteSosSms>(e => {
+            e.ToTable("PosteSosSms"); e.Property(x => x.Telefono).HasMaxLength(20);
+            e.Property(x => x.Bateria).HasPrecision(4, 1); e.Property(x => x.BatMin).HasPrecision(4, 1); e.Property(x => x.BatMax).HasPrecision(4, 1);
+            e.HasOne<PosteSos>().WithMany().HasForeignKey(x => x.PosteNumero).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.PosteNumero, x.Fecha });
         });
         m.Entity<PosteSosLlamada>(e => {
             e.ToTable("PosteSosLlamada");

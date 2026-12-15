@@ -67,6 +67,24 @@ backend no registra URLs ni el token. Ojo con el `error_log` de nginx: en un err
 
 Un SMS nuevo pone los fallos seguidos en 0 y borra la racha de buzón. Las reglas están en `Services/PostesSosReglas.cs` y probadas en `PostesSosTests.cs`.
 
+### Perfil de respuesta y "vivo sin SMS" (dic-2026)
+
+El historial de llamadas mostró que **no todos los postes contestan igual**: unos lo hacen en 5–7 s ("rápidos") y otros en
+8–9 s ("lentos"), igual que el buzón del operador de un poste caído. Por eso la duración sola no basta. Cada vez que se
+evalúa un poste se calcula su perfil con sus últimas `LlamadasPerfil` (20) llamadas contestadas de los últimos 30 días
+(mínimo `MinLlamadasPerfil` = 5; con menos se usa la regla general):
+
+- **VIVO_SIN_SMS** ("Vivo sin SMS", violeta): contesta en el rango del poste (≤ `DuracionMaxPosteSeg`) pero lleva más de
+  `HorasSinSmsAviso` (24 h) sin SMS, o nunca mandó uno. El poste está vivo; hay que revisar el chip, el plan o el módulo.
+  Cuenta como operativo para el porcentaje.
+- **Poste lento** (ya mandó SMS alguna vez y menos de la mitad de sus llamadas son ≤ 7 s): mientras no pasen 24 h sin SMS,
+  su llamada larga contestada cuenta como **ACTIVO_SIN_SMS** y no como "posible buzón". Pasadas las 24 h ya no se puede
+  distinguir de un buzón y sigue la regla general (puede quedar en rojo "probable").
+- **Menos llamadas a lo ya conocido**: un poste "vivo sin SMS" se vuelve a llamar cada `RecheckVivoSinSmsMin` (180 min) y
+  uno sin comunicación con más de 24 h sin SMS cada `RecheckCaidoMin` (360 min). Los estados se mantienen entre llamadas.
+- Cada SMS que llega se guarda en `PosteSosSms` (fecha, remitente, señal, batería, BatMin/BatMax) para medir SMS perdidos y
+  la tendencia de batería (`migration_postes_sos_historial.sql`).
+
 ## Despliegue
 
 1. `sqlserver/migration_postes_sos.sql` (crea `PosteSos`, `PosteSosLlamada` y los postes 1–49; si la tabla ya existía, le agrega `BatMax`/`BatMin`/`NoConfirmadoDesde`). Antes de desplegar el backend. Rollback: `migration_postes_sos_rollback.sql`.

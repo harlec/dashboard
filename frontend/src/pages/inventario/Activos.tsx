@@ -393,7 +393,7 @@ function DetalleCI({ d, onIr, onEditar }: { d: Detalle; onIr: (id: number, codig
 
 // Mismos colores que la pantalla Postes SOS: verde operativo, ámbar dudoso, rojo sin comunicación
 const TONO_POSTE: Record<string, string> = {
-  ACTIVO: '--c-ok', ACTIVO_SIN_SMS: '--c-info', NO_CONFIRMADO: '--c-warn', VERIFICANDO: '--c-warn', SIN_COMUNICACION: '--c-danger',
+  ACTIVO: '--c-ok', ACTIVO_SIN_SMS: '--c-info', VIVO_SIN_SMS: '--c-info', NO_CONFIRMADO: '--c-warn', VERIFICANDO: '--c-warn', SIN_COMUNICACION: '--c-danger',
 }
 const hace = (min: number | null | undefined) => min == null ? '' : min < 60 ? `hace ${min} min` : min < 2880 ? `hace ${Math.round(min / 60)} h` : `hace ${Math.round(min / 1440)} días`
 const fechaHora = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleString('es-PE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : null

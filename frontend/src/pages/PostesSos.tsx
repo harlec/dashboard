@@ -1,4 +1,4 @@
-import { ChatBubbleLeftIcon, ExclamationTriangleIcon, PhoneIcon, PhoneXMarkIcon, PlusIcon, QuestionMarkCircleIcon } from '@heroicons/react/24/outline'
+import { ChatBubbleLeftIcon, ExclamationTriangleIcon, PhoneIcon, PhoneXMarkIcon, PlusIcon, QuestionMarkCircleIcon, SignalSlashIcon } from '@heroicons/react/24/outline'
 import { useCallback, useEffect, useState } from 'react'
 import { postesSosApi, type DetallePoste, type EstadoPoste, type ListadoPostes, type PosteSos } from '../api/postesSos'
 import { DonutChart } from '../components/DonutChart'
@@ -9,17 +9,23 @@ import { useAuth } from '../hooks/useAuth'
 import { Campo } from './inventario/comun'
 
 // Postes SOS: lo que importa es que el poste atienda. Verde: confirmado por SMS. Amarillo: sin SMS pero responde la
-// llamada. Rojo: sin comunicación. Naranja: llamada demasiado larga, posible buzón. Gris: aún sin verificar.
+// llamada. Violeta: contesta pero lleva más de 24 h sin SMS (revisar chip o módulo). Rojo: sin comunicación.
+// Naranja: llamada demasiado larga, posible buzón. Gris: aún sin verificar.
 // Cada estado lleva además icono y texto, no solo color. Reglas en el backend: PostesSosReglas.
 // Los postes deshabilitados no se muestran; se habilitan en Admin → Configuración → Postes SOS.
 
-type Grupo = 'operativo' | 'caido' | 'noConfirmado' | 'verificar'
+type Grupo = 'operativo' | 'sinSms' | 'caido' | 'noConfirmado' | 'verificar'
 interface Estilo { label: string; color: string; ayuda: string; bg: string; fg: string; sh: string }
 const GRUPOS: Record<Grupo, Estilo> = {
   operativo: {
     label: 'Operativos', color: '#72BF44', ayuda: 'Confirmados por llamada o por SMS',
     bg: 'linear-gradient(180deg, #72BF44, #0DB14B)', fg: 'light-dark(oklch(0.942 0.045 147), #0B2E12)',
     sh: '0 0 14px #72BF4459, inset 0 1px 0 rgb(var(--ov) / 0.30)',
+  },
+  sinSms: {
+    label: 'Vivo sin SMS', color: '#A78BFA', ayuda: 'Contesta la llamada pero no envía SMS hace más de 24 h: revisar chip o módulo',
+    bg: 'linear-gradient(180deg, #C4B5FD, #8B5CF6)', fg: '#1E1238',
+    sh: '0 0 14px #A78BFA55, inset 0 1px 0 rgb(255 255 255 / 0.30)',
   },
   caido: {
     label: 'Sin comunicación', color: 'light-dark(oklch(0.587 0.17 25), #F04545)', ayuda: 'No responden o llevan horas sin confirmarse',
@@ -43,13 +49,13 @@ const RESPONDE_LLAMADA: Estilo = {
   ...GRUPOS.operativo, color: '#E5C62E', bg: 'linear-gradient(180deg, #FBE45C, #E5C21F)', fg: '#332A02',
   sh: '0 0 14px #E5C62E55, inset 0 1px 0 rgb(255 255 255 / 0.35)',
 }
-const ORDEN: Grupo[] = ['operativo', 'caido', 'noConfirmado', 'verificar']
+const ORDEN: Grupo[] = ['operativo', 'sinSms', 'caido', 'noConfirmado', 'verificar']
 const grupoDe = (e: EstadoPoste): Grupo =>
-  e === 'SIN_COMUNICACION' ? 'caido' : e === 'NO_CONFIRMADO' ? 'noConfirmado' : e === 'VERIFICANDO' ? 'verificar' : 'operativo'
+  e === 'SIN_COMUNICACION' ? 'caido' : e === 'NO_CONFIRMADO' ? 'noConfirmado' : e === 'VERIFICANDO' ? 'verificar' : e === 'VIVO_SIN_SMS' ? 'sinSms' : 'operativo'
 const estiloDe = (e: EstadoPoste): Estilo => e === 'ACTIVO_SIN_SMS' ? RESPONDE_LLAMADA : GRUPOS[grupoDe(e)]
 const NOMBRE: Record<EstadoPoste, string> = {
   ACTIVO: 'Operativo (por SMS)', ACTIVO_SIN_SMS: 'Responde llamada', SIN_COMUNICACION: 'Sin comunicación',
-  NO_CONFIRMADO: 'No confirmado (posible buzón)', VERIFICANDO: 'Por verificar',
+  NO_CONFIRMADO: 'No confirmado (posible buzón)', VERIFICANDO: 'Por verificar', VIVO_SIN_SMS: 'Vivo sin SMS',
 }
 const nombreDe = (p: PosteSos) => p.probable ? 'Sin comunicación (probable)' : NOMBRE[p.estado]
 const resultadoLlamada = (ok: boolean, buzon: boolean) => !ok ? 'Sin respuesta' : buzon ? 'Posible buzón' : 'Responde'
@@ -86,10 +92,12 @@ export function PostesSos() {
   const r = data?.resumen
   const porSms = r?.activo ?? 0, porLlamada = r?.activoSinSms ?? 0
   const conteo: Record<Grupo, number> = {
-    operativo: porSms + porLlamada, caido: r?.sinComunicacion ?? 0, noConfirmado: r?.noConfirmado ?? 0, verificar: r?.verificando ?? 0,
+    operativo: porSms + porLlamada, sinSms: r?.vivoSinSms ?? 0, caido: r?.sinComunicacion ?? 0, noConfirmado: r?.noConfirmado ?? 0, verificar: r?.verificando ?? 0,
   }
   const total = enServicio.length
-  const pct = total ? Math.round(conteo.operativo / total * 100) : 0
+  // "Vivo sin SMS" contesta: cuenta como operativo para atender emergencias, aunque su SMS haya que revisarlo
+  const vivos = conteo.operativo + conteo.sinSms
+  const pct = total ? Math.round(vivos / total * 100) : 0
   const card: React.CSSProperties = {
     boxSizing: 'border-box', borderRadius: 24, padding: '18px 26px',
     background: 'linear-gradient(180deg, rgb(var(--s1) / 0.92) 0%, rgb(var(--s0) / 0.92) 100%)',
@@ -109,7 +117,7 @@ export function PostesSos() {
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 14 }}>
           <div style={{ fontSize: 28, fontWeight: 600, letterSpacing: '-0.015em' }}>Postes SOS</div>
           <div style={{ fontSize: 16, fontWeight: 500, color: 'var(--tx-dim)' }}>
-            {total} postes en servicio · {conteo.operativo} operativos
+            {total} postes en servicio · {vivos} operativos{conteo.sinSms ? ` (${conteo.sinSms} sin SMS)` : ''}
           </div>
         </div>
         {puedeEditar && (
@@ -124,9 +132,9 @@ export function PostesSos() {
       <div style={{ display: 'grid', gridTemplateColumns: '1.8fr 1fr', gap: 18 }}>
         <div style={{ ...card, display: 'flex', alignItems: 'center', gap: 34 }}>
           <div style={{ transform: 'scale(1.15)', margin: 10 }}>
-            <DonutChart ups={conteo.operativo} downs={conteo.caido} incActivos={conteo.noConfirmado} total={total} />
+            <DonutChart ups={vivos} downs={conteo.caido} incActivos={conteo.noConfirmado} total={total} />
           </div>
-          <div style={{ flex: 1, display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12 }}>
+          <div style={{ flex: 1, display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 12 }}>
             {ORDEN.map(id => {
               const g = GRUPOS[id], sel = filtro === id
               return (
@@ -156,7 +164,7 @@ export function PostesSos() {
           <div style={{ height: 9, borderRadius: 999, background: 'rgb(var(--ov) / 0.07)', overflow: 'hidden' }}>
             <div style={{ width: `${pct}%`, height: '100%', borderRadius: 999, background: 'linear-gradient(90deg, #0DB14B, #72BF44)' }} />
           </div>
-          <div style={{ fontSize: 15, fontWeight: 500, color: 'var(--tx-dim)' }}>{conteo.operativo} de {total} postes confirmados</div>
+          <div style={{ fontSize: 15, fontWeight: 500, color: 'var(--tx-dim)' }}>{vivos} de {total} postes contestan{conteo.sinSms ? ` · ${conteo.sinSms} sin SMS` : ''}</div>
         </div>
       </div>
 
@@ -169,6 +177,7 @@ export function PostesSos() {
             <span><PhoneIcon className="w-4 h-4 inline-block align-[-3px]" /> responde llamada</span>
             <span><ExclamationTriangleIcon className="w-4 h-4 inline-block align-[-3px]" /> posible buzón</span>
             <span><ChatBubbleLeftIcon className="w-4 h-4 inline-block align-[-3px]" /> confirmado por SMS</span>
+            <span><SignalSlashIcon className="w-4 h-4 inline-block align-[-3px]" /> vivo sin SMS</span>
             {filtro && <button className="bit-chip" onClick={() => setFiltro(null)}>Quitar filtro</button>}
           </div>
         </div>
@@ -191,15 +200,19 @@ export function PostesSos() {
 function Tarjeta({ p, onClick }: { p: PosteSos; onClick: () => void }) {
   const id = grupoDe(p.estado), g = estiloDe(p.estado)
   const porLlamada = p.estado === 'ACTIVO_SIN_SMS'
-  const Icono = id === 'caido' ? PhoneXMarkIcon : id === 'noConfirmado' ? ExclamationTriangleIcon : id === 'verificar' ? QuestionMarkCircleIcon : porLlamada ? PhoneIcon : ChatBubbleLeftIcon
-  const nota = id === 'verificar' ? (p.sinTelefono ? 'sin tel.' : 'pendiente') : corto(p.estado === 'ACTIVO' ? p.minSinSms : p.minDesdeLlamada)
-  const texto = porLlamada || id === 'noConfirmado' || p.probable ? nombreDe(p) : null
+  const Icono = id === 'caido' ? PhoneXMarkIcon : id === 'noConfirmado' ? ExclamationTriangleIcon : id === 'verificar' ? QuestionMarkCircleIcon
+    : id === 'sinSms' ? SignalSlashIcon : porLlamada ? PhoneIcon : ChatBubbleLeftIcon
+  // En "vivo sin SMS" se muestra cuánto lleva sin SMS (lo que hay que resolver)
+  const nota = id === 'verificar' ? (p.sinTelefono ? 'sin tel.' : 'pendiente') : id === 'sinSms' ? (p.minSinSms == null ? 'nunca SMS' : corto(p.minSinSms))
+    : corto(p.estado === 'ACTIVO' ? p.minSinSms : p.minDesdeLlamada)
+  const texto = porLlamada || id === 'noConfirmado' || id === 'sinSms' || p.probable ? nombreDe(p) : null
   const detalle = [
     `Poste ${p.numero}: ${nombreDe(p)}`,
     p.llamadaFecha ? `Llamada ${hace(p.minDesdeLlamada)}: ${p.llamadaOk ? 'contestó' : 'sin respuesta'} (${p.llamadaDuracionSeg ?? 0} s)` : p.sinTelefono ? 'Sin teléfono: no se puede llamar' : 'Sin llamadas',
     `Último SMS: ${hace(p.minSinSms)}`,
     `Batería ${p.bateria != null ? p.bateria.toFixed(1) + ' V' : '—'} · señal ${p.senal ?? '—'}`,
-  ].join('\n')
+    p.perfil ? `Contesta normalmente ${p.perfil === 'rapido' ? 'en 5–7 s' : 'en 8–9 s (como el buzón)'}` : '',
+  ].filter(Boolean).join('\n')
   return (
     <button type="button" onClick={onClick} title={detalle} aria-label={detalle.replace(/\n/g, '. ')} className="poste-chip" style={{
       cursor: 'pointer', fontFamily: 'inherit', border: 'none', borderRadius: 12, padding: '10px 4px 8px', minWidth: 0,

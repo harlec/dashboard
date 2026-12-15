@@ -26,6 +26,7 @@ public partial class InventarioController
         PosteEstado.ActivoSinSms => "Responde llamada",
         PosteEstado.SinComunicacion => "Sin comunicación",
         PosteEstado.NoConfirmado => "No confirmado (posible buzón)",
+        PosteEstado.VivoSinSms => "Vivo sin SMS (revisar chip o módulo)",
         _ => "Por verificar",
     };
 
@@ -49,6 +50,7 @@ public partial class InventarioController
         if (p is null) return new { poste = (int?)null, aviso = "Este módulo no figura en Postes SOS" };
 
         var o = OpcionesSos; var ahora = DateTime.Now;
+        await PostesSosController.CargarPerfiles(db, [p], o);
         var estado = Sos.Estado(p, ahora, o);
         var telPoste = Sos.NumeroParaLlamar(p);
         return new

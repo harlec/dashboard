@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using ClosedXML.Excel;
 using System.Security.Claims;
 using AunorApi.Controllers;
@@ -49,7 +50,7 @@ public class InventarioControllerTests
             [new Claim(ClaimTypes.NameIdentifier, "7"), new Claim(ClaimTypes.Name, "u7"), new Claim(ClaimTypes.Role, "ti")], "test"));
         var ctx = new DefaultHttpContext { User = user };
         var audit = new AuditService(db, new HttpContextAccessor { HttpContext = ctx }, NullLogger<AuditService>.Instance);
-        return (db, new InventarioController(db, audit) { ControllerContext = new ControllerContext { HttpContext = ctx } });
+        return (db, new InventarioController(db, audit, new ConfigurationBuilder().Build()) { ControllerContext = new ControllerContext { HttpContext = ctx } });
     }
 
     static InvActivoRequest Req(AppDbContext db, string sede = "LIM", int? zona = null, string? serie = null, int? correlativo = null) =>
@@ -152,7 +153,7 @@ public class InventarioControllerTests
     // Baja la plantilla real, la llena por título de columna y la sube
     static async Task<IActionResult> Cargar(InventarioController c, params Dictionary<string, object>[] filas)
     {
-        var plantilla = Assert.IsType<FileContentResult>(await c.Plantilla(null));
+        var plantilla = Assert.IsType<FileContentResult>(await c.Plantilla(null, null));
         using var wb = new XLWorkbook(new MemoryStream(plantilla.FileContents));
         var ws = wb.Worksheet("Carga");
         var columnas = ws.Row(1).CellsUsed().ToDictionary(x => x.GetString(), x => x.Address.ColumnNumber);

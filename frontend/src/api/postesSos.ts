@@ -1,16 +1,17 @@
 // Cliente de la API de Postes SOS (/api/postes-sos). Los errores del backend traen { error } en español.
 const BASE = '/api/postes-sos'
 
-export type EstadoPoste = 'ACTIVO' | 'ACTIVO_SIN_SMS' | 'SIN_COMUNICACION' | 'NO_CONFIRMADO' | 'VERIFICANDO'
+export type EstadoPoste = 'ACTIVO' | 'ACTIVO_SIN_SMS' | 'SIN_COMUNICACION' | 'NO_CONFIRMADO' | 'VERIFICANDO' | 'VIVO_SIN_SMS'
 
 export interface PosteSos {
   numero: number; activo: boolean; estado: EstadoPoste; probable: boolean
   ultimoSms: string | null; minSinSms: number | null; senal: number | null; bateria: number | null
   llamadaFecha: string | null; llamadaOk: boolean | null; llamadaDuracionSeg: number | null; llamadaIntentos: number; minDesdeLlamada: number | null
   sinTelefono: boolean
+  perfil: 'rapido' | 'lento' | null        // cómo contesta normalmente: ≤ 7 s o 8–9 s (como el buzón)
   telefonoSms: string | null; numeroLlamada: string | null      // solo los ve admin/ti
 }
-export interface ResumenPostes { activo: number; activoSinSms: number; sinComunicacion: number; noConfirmado: number; verificando: number; inactivos: number }
+export interface ResumenPostes { activo: number; activoSinSms: number; sinComunicacion: number; noConfirmado: number; verificando: number; vivoSinSms: number; inactivos: number }
 export interface ListadoPostes { ahora: string; umbralSinSmsMin: number; resumen: ResumenPostes; postes: PosteSos[] }
 export interface LlamadaPoste { fecha: string; duracionSeg: number; ok: boolean; posibleBuzon: boolean }
 export interface DetallePoste { poste: PosteSos; ultimoSmsTexto: string | null; llamadas: LlamadaPoste[] }

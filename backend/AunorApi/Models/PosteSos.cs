@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations.Schema;
+
 namespace AunorApi.Models;
 
 // Poste SOS con módulo GSM. Manda un SMS periódico ("estoy vivo") que un celular Android dedicado reenvía a Sigma;
@@ -22,6 +24,23 @@ public class PosteSos
     public int? LlamadaDuracionSeg { get; set; }
     public byte LlamadaIntentos { get; set; }        // fallos seguidos
     public DateTime? NoConfirmadoDesde { get; set; } // primera llamada "posible buzón" de la racha actual
+
+    // Perfil de respuesta (no se guarda; se calcula de sus últimas llamadas contestadas): fracción que duró ≤ DuracionMaxPosteSeg.
+    // Hay postes que contestan en 5–7 s ("rápidos") y otros en 8–9 s ("lentos"), lo mismo que el buzón del operador.
+    [NotMapped] public double? FraccionCortas { get; set; }
+}
+
+// Cada SMS recibido (heartbeat): para medir SMS perdidos y ver la tendencia de batería y señal
+public class PosteSosSms
+{
+    public long Id { get; set; }
+    public int PosteNumero { get; set; }
+    public DateTime Fecha { get; set; }
+    public string? Telefono { get; set; }
+    public int? Senal { get; set; }
+    public decimal? Bateria { get; set; }
+    public decimal? BatMin { get; set; }
+    public decimal? BatMax { get; set; }
 }
 
 // Historial de llamadas de verificación: sirve para medir cuántos SMS se pierden

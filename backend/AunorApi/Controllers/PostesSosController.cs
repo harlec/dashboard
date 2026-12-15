@@ -67,6 +67,11 @@ public partial class PostesSosController(
         p.Senal = lectura.Senal; p.Bateria = lectura.Bateria;
         p.BatMax = lectura.BatMax; p.BatMin = lectura.BatMin;
         p.LlamadaIntentos = 0; p.NoConfirmadoDesde = null;
+        db.PostesSosSms.Add(new PosteSosSms
+        {
+            PosteNumero = numero, Fecha = ahora, Telefono = sender.Trim(), Senal = lectura.Senal,
+            Bateria = lectura.Bateria, BatMin = lectura.BatMin, BatMax = lectura.BatMax,
+        });
         await db.SaveChangesAsync();
         log.LogInformation("Poste SOS {Poste}: heartbeat (señal {Senal}, batería {Bateria})", numero, lectura.Senal, lectura.Bateria);
 
@@ -86,7 +91,9 @@ public partial class PostesSosController(
     {
         if (!TokenValido()) return Prohibido();
         var o = Opciones; var ahora = DateTime.Now;
-        var postes = (await db.PostesSos.AsNoTracking().Where(x => x.Activo).ToListAsync())
+        var activos = await db.PostesSos.AsNoTracking().Where(x => x.Activo).ToListAsync();
+        await CargarPerfiles(db, activos, o);
+        var postes = activos
             .Where(p => R.RequiereLlamada(p, ahora, o))
             .OrderBy(p => p.LlamadaFecha ?? DateTime.MinValue).ThenBy(p => p.Numero)    // primero a los que llevan más sin verificarse
             .Take(Math.Max(1, o.MaxPorCiclo))
@@ -117,6 +124,17 @@ public partial class PostesSosController(
         return Ok(new { success = true, poste = numero.ToString(CultureInfo.InvariantCulture), ok = ok ? 1 : 0 });
     }
 
+    // Perfil de respuesta de cada poste con sus últimas llamadas contestadas (30 días): ver PostesSosReglas.Perfil
+    internal static async Task CargarPerfiles(AppDbContext db, IReadOnlyCollection<PosteSos> postes, PostesSosOpciones o)
+    {
+        var numeros = postes.Select(p => p.Numero).ToList();
+        var desde = DateTime.Now.AddDays(-30);
+        var llamadas = await db.PostesSosLlamadas.AsNoTracking().Where(x => x.Ok && x.Fecha >= desde && numeros.Contains(x.PosteNumero))
+            .Select(x => new { x.PosteNumero, x.Fecha, x.DuracionSeg }).ToListAsync();
+        var porPoste = llamadas.GroupBy(x => x.PosteNumero).ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.Fecha).Select(x => x.DuracionSeg));
+        foreach (var p in postes) p.FraccionCortas = porPoste.TryGetValue(p.Numero, out var d) ? R.Perfil(d, o) : null;
+    }
+
     // ─────────────────────────── Pantalla (sesión normal) ───────────────────────────
     object Proyectar(PosteSos p, DateTime ahora, PostesSosOpciones o, bool contactos) => new
     {
@@ -128,6 +146,7 @@ public partial class PostesSosController(
         p.LlamadaFecha, p.LlamadaOk, p.LlamadaDuracionSeg, p.LlamadaIntentos,
         minDesdeLlamada = p.LlamadaFecha is { } l ? (int)(ahora - l).TotalMinutes : (int?)null,
         sinTelefono = R.NumeroParaLlamar(p) is null,
+        perfil = p.FraccionCortas is not { } f ? null : f < 0.5 ? "lento" : "rapido",
         telefonoSms = contactos ? p.TelefonoSms : null,
         numeroLlamada = contactos ? p.NumeroLlamada : null,
     };
@@ -137,6 +156,7 @@ public partial class PostesSosController(
     {
         var o = Opciones; var ahora = DateTime.Now;
         var postes = await db.PostesSos.AsNoTracking().OrderBy(x => x.Numero).ToListAsync();
+        await CargarPerfiles(db, postes, o);
         var vigentes = postes.Where(p => p.Activo).Select(p => R.Estado(p, ahora, o)).ToList();
         return Ok(new
         {
@@ -149,6 +169,7 @@ public partial class PostesSosController(
                 sinComunicacion = vigentes.Count(e => e == PosteEstado.SinComunicacion),
                 noConfirmado = vigentes.Count(e => e == PosteEstado.NoConfirmado),
                 verificando = vigentes.Count(e => e == PosteEstado.Verificando),
+                vivoSinSms = vigentes.Count(e => e == PosteEstado.VivoSinSms),
                 inactivos = postes.Count(p => !p.Activo),
             },
             postes = postes.Select(p => Proyectar(p, ahora, o, VeContactos)),
@@ -162,6 +183,7 @@ public partial class PostesSosController(
         var p = await db.PostesSos.AsNoTracking().FirstOrDefaultAsync(x => x.Numero == numero);
         if (p is null) return NotFound();
         var o = Opciones;
+        await CargarPerfiles(db, [p], o);
         var llamadas = (await db.PostesSosLlamadas.AsNoTracking().Where(x => x.PosteNumero == numero)
             .OrderByDescending(x => x.Fecha).Take(20).ToListAsync())
             .Select(x => new { x.Fecha, x.DuracionSeg, x.Ok, posibleBuzon = x.Ok && R.EsPosibleBuzon(x.DuracionSeg, o) });

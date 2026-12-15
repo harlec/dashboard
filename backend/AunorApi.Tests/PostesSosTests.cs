@@ -127,6 +127,60 @@ public class PostesSosReglasTests
         Assert.Null(p.NoConfirmadoDesde);
     }
 
+    // Perfil por poste: rápidos (contestan en ≤ 7 s) y lentos (8–9 s, como el buzón)
+    static PosteSos Poste(double? fraccionCortas, int? horasSinSms, int durUltima, int minDesdeLlamada = 10) => new()
+    {
+        Numero = 22, TelefonoSms = "+51987654321", FraccionCortas = fraccionCortas,
+        UltimoSms = horasSinSms is { } h ? Ahora.AddHours(-h) : null,
+        LlamadaFecha = Ahora.AddMinutes(-minDesdeLlamada), LlamadaOk = true, LlamadaDuracionSeg = durUltima,
+    };
+
+    [Theory]
+    [InlineData(0.0,  3,    9, PosteEstado.ActivoSinSms)]   // lento, SMS hace 3 h, contesta en 9 s: responde (antes: naranja)
+    [InlineData(1.0,  3,    9, PosteEstado.NoConfirmado)]   // rápido que de pronto tarda 9 s: posible buzón
+    [InlineData(1.0,  30,   6, PosteEstado.VivoSinSms)]     // rápido que contesta pero lleva 30 h sin SMS
+    [InlineData(null, null, 6, PosteEstado.VivoSinSms)]     // nunca mandó SMS pero contesta como poste
+    [InlineData(0.0,  null, 9, PosteEstado.NoConfirmado)]   // nunca mandó SMS y contesta como buzón (postes 2 y 6)
+    [InlineData(null, 3,    9, PosteEstado.NoConfirmado)]   // sin perfil: regla general
+    public void El_perfil_del_poste_decide_las_llamadas_largas(double? fraccion, int? horasSinSms, int dur, PosteEstado esperado) =>
+        Assert.Equal(esperado, R.Estado(Poste(fraccion, horasSinSms, dur), Ahora, new()));
+
+    [Fact]
+    public void Un_poste_lento_sin_sms_mas_de_24_horas_ya_no_cuenta_como_respuesta()
+    {
+        var p = Poste(0.0, 30, 9);
+        p.NoConfirmadoDesde = Ahora.AddHours(-20);
+        Assert.Equal(PosteEstado.SinComunicacion, R.Estado(p, Ahora, new()));
+        Assert.True(R.SinComunicacionProbable(p, Ahora, new()));
+    }
+
+    [Fact]
+    public void Calcula_el_perfil_con_las_ultimas_llamadas()
+    {
+        var o = new PostesSosOpciones();
+        Assert.Null(R.Perfil([6, 6, 6, 6], o));                                  // pocas llamadas
+        Assert.Equal(0.8, R.Perfil([6, 6, 7, 5, 9], o));
+        Assert.Equal(0.0, R.Perfil(Enumerable.Repeat(9, 20).Concat(Enumerable.Repeat(6, 10)), o));   // solo cuentan las 20 últimas
+    }
+
+    [Fact]
+    public void A_los_estados_conocidos_se_les_llama_menos()
+    {
+        var o = new PostesSosOpciones();
+        // Vivo sin SMS: se confirma cada 3 h y mantiene su estado entre llamadas
+        var vivo = Poste(1.0, 30, 6, minDesdeLlamada: 100);
+        Assert.Equal(PosteEstado.VivoSinSms, R.Estado(vivo, Ahora, o));
+        Assert.False(R.RequiereLlamada(vivo, Ahora, o));
+        Assert.True(R.RequiereLlamada(Poste(1.0, 30, 6, minDesdeLlamada: 185), Ahora, o));
+        // Caído hace más de 24 h (no contesta): se reintenta cada 6 h
+        var caido = new PosteSos { Numero = 2, TelefonoSms = "+51987654321", UltimoSms = Ahora.AddHours(-30),
+            LlamadaFecha = Ahora.AddMinutes(-100), LlamadaOk = false, LlamadaIntentos = 2 };
+        Assert.Equal(PosteEstado.SinComunicacion, R.Estado(caido, Ahora, o));
+        Assert.False(R.RequiereLlamada(caido, Ahora, o));
+        caido.LlamadaFecha = Ahora.AddMinutes(-365);
+        Assert.True(R.RequiereLlamada(caido, Ahora, o));
+    }
+
     [Fact]
     public void Sin_numero_valido_nunca_se_llama()
     {
