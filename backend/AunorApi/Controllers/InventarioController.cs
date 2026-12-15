@@ -18,7 +18,8 @@ public record InvActivoRequest(
     string? Marca, string? Modelo, string? Serie, string? Hostname, string? Ip, string? Mac, string? CodigoInventario,
     DateTime? FechaCompra, DateTime? GarantiaFin, string? Notas, int? Correlativo = null, decimal? Costo = null, string? Moneda = null,
     string? CentroCosto = null, string? NumeroLinea = null, string? PlanTarifario = null,
-    string? Dominio = null, string? Virtualizacion = null, int? HostId = null, int? InstaladoEnId = null, string? Operador = null);
+    string? Dominio = null, string? Virtualizacion = null, int? HostId = null, int? InstaladoEnId = null, string? Operador = null,
+    Dictionary<string, System.Text.Json.JsonElement>? Atributos = null, string? ZonaTexto = null, string? CustodioArea = null);
 
 public record InvPersonaRequest(
     string? Apellidos, string? Nombres, string? CodigoSap, string? Area, string? Puesto, string? Correo, int? SedeId, bool? Activo,
@@ -240,6 +241,8 @@ public partial class InventarioController(AppDbContext db, AuditService audit, I
         if (r.InstaladoEnId is { } eq && !await db.InvActivos.AnyAsync(x => x.Id == eq && !x.Eliminado && x.NumeroLinea == null))
             return "El equipo donde está instalado no existe o es una línea";
         if (r.Notas?.Length > 1000) return "Las notas admiten hasta 1000 caracteres";
+        if (r.ZonaTexto?.Trim().Length > 120) return "La ubicación admite hasta 120 caracteres";
+        if (r.CustodioArea?.Trim().Length > 80) return "El área custodia admite hasta 80 caracteres";
         if (r.PersonaId is { } p && !await db.InvPersonas.AnyAsync(x => x.Id == p)) return "La persona no existe";
         if (r.Moneda is not null && r.Moneda is not ("USD" or "PEN")) return "Moneda inválida (USD o PEN)";
         if (r.Costo is < 0 or > 9_999_999_999m) return "El costo no es válido";
@@ -281,6 +284,8 @@ public partial class InventarioController(AppDbContext db, AuditService audit, I
             (a.Marca, a.Modelo, a.Serie, a.CodigoInventario, a.FechaCompra, a.GarantiaFin, a.Costo) = (null, null, null, null, null, null, null);
         a.CentroCosto = Limpio(r.CentroCosto); a.NumeroLinea = Limpio(r.NumeroLinea); a.PlanTarifario = Limpio(r.PlanTarifario);
         a.InstaladoEnId = r.InstaladoEnId; a.Operador = Limpio(r.Operador);
+        a.ZonaTexto = Limpio(r.ZonaTexto);
+        a.CustodioArea = r.PersonaId is null ? Limpio(r.CustodioArea) : null;   // persona o área, no ambas
     }
 
     // Dos equipos con la misma serie y marca suelen ser un alta repetida
@@ -335,6 +340,7 @@ public partial class InventarioController(AppDbContext db, AuditService audit, I
         Copiar(activo, r);
         if (R.CamposDe(cat).Contains("virtualizacion")) activo.Virtualizacion ??= "Fisico";
         if (activo.Nombre == "") activo.Nombre = cat.Nombre;   // sin nombre propio, el de la categoría
+        if (await AplicarAtributos(activo, r.Atributos) is { } ea) return Mal(ea);
 
         // El índice único protege de dos altas simultáneas; si chocan, se toma el siguiente número
         for (var intento = 1; ; intento++)
@@ -345,6 +351,8 @@ public partial class InventarioController(AppDbContext db, AuditService audit, I
             try { await db.SaveChangesAsync(); break; }
             catch (DbUpdateException) when (intento < 3 && r.Correlativo is null) { }
         }
+        RegistrarHistorial(activo.Id, "alta", null);
+        await db.SaveChangesAsync();
         await audit.RegistrarAsync("INVENTARIO_ALTA", $"activo:{activo.Id}", activo.Codigo);
         return Created($"/api/inventario/activos/{activo.Id}", new { activo.Id, activo.Codigo });
     }
@@ -366,10 +374,13 @@ public partial class InventarioController(AppDbContext db, AuditService audit, I
         if (await FormaCiclo(id, r.InstaladoEnId)) return Mal("Un equipo no puede estar instalado dentro de sí mismo");
         if (Limpio(r.NumeroLinea) is not null && await EquiposEn(id) > 0) return Mal("Tiene equipos instalados: no puede ser una línea");
 
+        var antes = Foto(activo);
         activo.CategoriaId = r.CategoriaId; activo.SedeId = r.SedeId; activo.ZonaId = r.ZonaId;
         Copiar(activo, r);
         if (activo.Nombre == "") activo.Nombre = cat!.Nombre;
+        if (await AplicarAtributos(activo, r.Atributos) is { } ea) return Mal(ea);
         activo.ModificadoEn = DateTime.Now;
+        await RegistrarCambios(activo, antes);
         await db.SaveChangesAsync();
         await audit.RegistrarAsync("INVENTARIO_MODIFICADO", $"activo:{id}", activo.Codigo);
         return Ok(new { activo.Id, activo.Codigo });

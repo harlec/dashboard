@@ -1,7 +1,7 @@
 import { ChevronLeftIcon, ChevronRightIcon, EllipsisHorizontalIcon, PlusIcon } from '@heroicons/react/24/outline'
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { inventarioApi, type Activo, type ActivoInput, type AtributoDef, type Catalogos, type Clase, type Detalle, type Equipo, type Filtros, type Host, type Instalado, type Monitoreo, type Persona } from '../../api/inventario'
+import { inventarioApi, type Activo, type ActivoInput, type AtributoDef, type Catalogos, type Clase, type Detalle, type CambioHistorial, type Equipo, type Filtros, type Host, type Instalado, type Monitoreo, type Persona, type TipoRelacion } from '../../api/inventario'
 import { CargaMasiva } from './CargaMasiva'
 import { antiguedad, Campo, Combo, garantia, Modal } from './comun'
 
@@ -79,6 +79,7 @@ export function Activos({ cat }: { cat: Catalogos }) {
   const [detalles, setDetalles] = useState<Record<number, Detalle | 'cargando' | 'error'>>({})
   const [menu, setMenu] = useState<number | null>(null)
   const [confirmar, setConfirmar] = useState<{ id: number; accion: 'retirar' | 'quitar' } | null>(null)
+  const [rapida, setRapida] = useState<{ a: Activo; accion: 'estado' | 'custodio' } | null>(null)
 
   useEffect(() => { inventarioApi.personas().then(setPersonas).catch(() => {}) }, [])
   // El buscador escribe en la URL con una pausa
@@ -279,6 +280,8 @@ export function Activos({ cat }: { cat: Catalogos }) {
                   {menu === a.id && (
                     <div className="inv-menu" role="menu">
                       <button role="menuitem" onClick={() => { setMenu(null); setAviso(''); setForm({ activo: a }) }}>Editar</button>
+                      <button role="menuitem" onClick={() => { setMenu(null); setRapida({ a, accion: 'estado' }) }}>Cambiar estado</button>
+                      <button role="menuitem" onClick={() => { setMenu(null); setRapida({ a, accion: 'custodio' }) }}>Reasignar custodio</button>
                       {a.estado !== 'Retirado' && <button role="menuitem" onClick={() => { setMenu(null); setConfirmar({ id: a.id, accion: 'retirar' }) }}>Retirar</button>}
                       <button role="menuitem" onClick={() => { setMenu(null); setConfirmar({ id: a.id, accion: 'quitar' }) }}>Quitar (registro por error)</button>
                     </div>
@@ -327,6 +330,11 @@ export function Activos({ cat }: { cat: Catalogos }) {
       {cargando && <CargaMasiva cat={cat} onClose={() => setCargando(false)}
         onCargado={n => { setCargando(false); setP({}); setVersion(v => v + 1); setAviso(`Se registraron ${n} activos`) }} />}
 
+      {rapida?.accion === 'estado' && <CambiarEstado a={rapida.a} cat={cat} onClose={() => setRapida(null)}
+        onListo={m => { setRapida(null); setAviso(m); setVersion(v => v + 1) }} />}
+      {rapida?.accion === 'custodio' && <Reasignar a={rapida.a} cat={cat} personas={personas} onClose={() => setRapida(null)}
+        onListo={m => { setRapida(null); setAviso(m); setVersion(v => v + 1) }} />}
+
       {form && <FormActivo cat={cat} personas={personas} activo={form.activo} onClose={() => setForm(null)}
         onGuardado={codigo => { setForm(null); setVersion(v => v + 1); setAviso(codigo ? `Registrado con el código ${codigo}` : 'Cambios guardados') }} />}
     </section>
@@ -335,6 +343,7 @@ export function Activos({ cat }: { cat: Catalogos }) {
 
 // "Ver más": atributos de la clase, relaciones (directas e inversas) y ciclo de vida
 function DetalleCI({ d, onIr, onEditar }: { d: Detalle; onIr: (id: number, codigo: string | null) => void; onEditar: () => void }) {
+  const [verHistorial, setVerHistorial] = useState(false)
   const c = d.ciclo
   const ciclo: [string, string | null][] = [
     ['Adquisición', c.adquisicion], ['Garantía hasta', c.garantiaHasta], ['Alta en inventario', c.alta],
@@ -372,7 +381,9 @@ function DetalleCI({ d, onIr, onEditar }: { d: Detalle; onIr: (id: number, codig
       {d.notas && <div className="bit-note"><b>Notas:</b> {d.notas}</div>}
       <div className="flex flex-wrap gap-2">
         <button className="bit-btn-sec" onClick={onEditar}>Editar</button>
+        <button className="bit-btn-sec" aria-expanded={verHistorial} onClick={() => setVerHistorial(v => !v)}>{verHistorial ? 'Ocultar historial' : 'Historial de cambios'}</button>
       </div>
+      {verHistorial && <HistorialCI id={d.id} />}
     </div>
   )
 }
@@ -405,10 +416,142 @@ function TarjetaMonitoreo({ m }: { m: Monitoreo }) {
   )
 }
 
+// Relaciones adicionales (depende de, conecta a, licencia asignada…). Se guardan al instante.
+function Relaciones({ activoId }: { activoId: number }) {
+  const [rels, setRels] = useState<Detalle['relaciones']>([])
+  const [tipos, setTipos] = useState<TipoRelacion[]>([])
+  const [cis, setCis] = useState<Equipo[]>([])
+  const [nueva, setNueva] = useState({ tipo: '', destinoId: 0, texto: '' })
+  const [err, setErr] = useState('')
+  const cargar = () => inventarioApi.detalle(activoId).then(d => setRels(d.relaciones.filter(x => x.relacionId != null))).catch(e => setErr(e.message))
+  useEffect(() => {
+    cargar()
+    inventarioApi.tiposRelacion().then(setTipos).catch(() => {})
+    inventarioApi.opcionesActivos().then(setCis).catch(() => {})
+  }, [activoId]) // eslint-disable-line react-hooks/exhaustive-deps
+  const agregar = async () => {
+    if (!nueva.tipo) { setErr('Elige el tipo de relación'); return }
+    try {
+      await inventarioApi.agregarRelacion(activoId, nueva.tipo, nueva.destinoId || null, nueva.destinoId ? null : nueva.texto.trim() || null)
+      setNueva({ tipo: nueva.tipo, destinoId: 0, texto: '' }); setErr(''); cargar()
+    } catch (e) { setErr((e as Error).message) }
+  }
+  const quitar = async (id: number) => {
+    try { await inventarioApi.quitarRelacion(activoId, id); cargar() } catch (e) { setErr((e as Error).message) }
+  }
+  return (
+    <fieldset style={{ marginTop: 14 }}>
+      <legend className="bit-label">Otras relaciones <span style={{ textTransform: 'none', letterSpacing: 0, fontWeight: 400 }}>(se guardan al instante; "Instalado en" va arriba)</span></legend>
+      {rels.map(x => (
+        <div key={x.relacionId} className="flex items-center justify-between gap-2" style={{ padding: '4px 0', fontSize: '.9rem', color: 'var(--tx)' }}>
+          <span><span className="bit-note">{x.etiqueta}:</span> {[x.codigo, x.nombre].filter(Boolean).join(' · ')}</span>
+          <button type="button" className="bit-btn-sec" onClick={() => quitar(x.relacionId!)}>Quitar</button>
+        </div>
+      ))}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.6fr auto', gap: 10, alignItems: 'end', marginTop: 6 }}>
+        <Campo label="Tipo"><Combo value={nueva.tipo} onChange={v => setNueva(n => ({ ...n, tipo: String(v) }))}
+          opciones={[{ id: '', texto: 'Elige…' }, ...tipos.map(t => ({ id: t.clave, texto: t.directo }))]} /></Campo>
+        {nueva.destinoId || !nueva.texto
+          ? <Campo label="CI relacionado"><Combo value={nueva.destinoId} onChange={v => setNueva(n => ({ ...n, destinoId: +v }))}
+              opciones={[{ id: 0, texto: 'Busca por código o nombre…' }, ...cis.filter(c => c.id !== activoId).map(c => ({ id: c.id, texto: `${c.codigo} · ${c.nombre}` }))]} /></Campo>
+          : null}
+        <button type="button" className="bit-btn-sec" onClick={agregar}>Agregar</button>
+      </div>
+      {!nueva.destinoId && (
+        <div style={{ marginTop: 8 }}>
+          <Campo label="…o algo que aún no es CI (texto libre)"><input className="bit-input w-full" maxLength={150} value={nueva.texto}
+            placeholder="Ej.: Servicio de cobro de peaje · Virú" onChange={e => setNueva(n => ({ ...n, texto: e.target.value }))} /></Campo>
+        </div>
+      )}
+      {err && <div role="alert" className="bit-error mt-2">{err}</div>}
+    </fieldset>
+  )
+}
+
+const ACCION: Record<string, string> = { alta: 'Alta', edicion: 'Edición', cambio_estado: 'Cambio de estado', reasignacion: 'Reasignación', retiro: 'Retiro' }
+const ETIQUETA_CAMPO: Record<string, string> = {
+  nombre: 'Nombre', categoria: 'Categoría', sede: 'Sede', zona: 'Zona', ubicacion: 'Ubicación', custodio: 'Responsable', custodioArea: 'Área custodia',
+  estado: 'Estado', criticidad: 'Criticidad', marca: 'Marca', modelo: 'Modelo', serie: 'Serie', hostname: 'Hostname', ip: 'IP', mac: 'MAC',
+  codigoInventario: 'Código de inventario', fechaCompra: 'Fecha de compra', garantiaFin: 'Fin de garantía', costo: 'Costo', moneda: 'Moneda',
+  notas: 'Notas', dominio: 'Dominio', virtualizacion: 'Tipo de servidor', host: 'Host', centroCosto: 'Centro de costo', numeroLinea: 'Número',
+  plan: 'Plan', instaladoEn: 'Instalado en', operador: 'Operador', origen: 'Origen', motivo: 'Motivo',
+}
+function HistorialCI({ id }: { id: number }) {
+  const [filas, setFilas] = useState<CambioHistorial[] | null>(null)
+  useEffect(() => { inventarioApi.historial(id).then(setFilas).catch(() => setFilas([])) }, [id])
+  if (!filas) return <div className="bit-note">Cargando historial…</div>
+  if (filas.length === 0) return <div className="bit-note">Sin cambios registrados todavía (el historial empezó con la CMDB).</div>
+  return (
+    <div className="inv-card" style={{ gap: 10 }}>
+      <div className="inv-card-titulo">Historial de cambios</div>
+      {filas.map(h => {
+        let cambios: [string, (string | null)[]][] = []
+        try { cambios = Object.entries(h.detalle ? JSON.parse(h.detalle) as Record<string, (string | null)[]> : {}) } catch { /* detalle libre */ }
+        return (
+          <div key={h.id} style={{ fontSize: '.88rem', color: 'var(--tx)', borderTop: '1px solid var(--line)', paddingTop: 8 }}>
+            <div><b>{ACCION[h.accion] ?? h.accion}</b> <span className="bit-note">· {fechaHora(h.fecha)} · {h.usuario}</span></div>
+            {cambios.map(([k, [a, b]]) => {
+              const campo = k.startsWith('atributos.') ? k.slice(10) : k.startsWith('relacion.') ? `Relación (${k.slice(9).replace('_', ' ')})` : ETIQUETA_CAMPO[k] ?? k
+              return <div key={k} className="bit-note">{campo}: {a ?? '—'} → <span style={{ color: 'var(--tx)' }}>{b ?? '—'}</span></div>
+            })}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+// Acciones rápidas del menú ⋯
+function CambiarEstado({ a, cat, onClose, onListo }: { a: Activo; cat: Catalogos; onClose: () => void; onListo: (m: string) => void }) {
+  const [estado, setEstado] = useState(a.estado)
+  const [err, setErr] = useState('')
+  const [guardando, setGuardando] = useState(false)
+  const guardar = async () => {
+    setGuardando(true)
+    try { await inventarioApi.cambiarEstado(a.id, estado); onListo(`${a.codigo}: estado ${estado}`) }
+    catch (e) { setErr((e as Error).message) } finally { setGuardando(false) }
+  }
+  return (
+    <Modal titulo={`Cambiar estado · ${a.codigo}`} onClose={onClose} onGuardar={guardar} guardando={guardando} error={err}>
+      <Campo label="Estado"><Combo value={estado} onChange={v => setEstado(String(v))} opciones={cat.estados.map(s => ({ id: s.id, texto: s.nombre }))} /></Campo>
+      {estado === 'Retirado' && <div className="bit-note mt-2">Retirar conserva el registro y lo oculta de los vigentes.</div>}
+    </Modal>
+  )
+}
+function Reasignar({ a, cat, personas, onClose, onListo }: { a: Activo; cat: Catalogos; personas: Persona[]; onClose: () => void; onListo: (m: string) => void }) {
+  const [personaId, setPersonaId] = useState(a.personaId ?? 0)
+  const [area, setArea] = useState(a.custodioArea ?? '')
+  const [err, setErr] = useState('')
+  const [guardando, setGuardando] = useState(false)
+  const guardar = async () => {
+    setGuardando(true)
+    try { await inventarioApi.reasignar(a.id, personaId || null, personaId ? null : area || null); onListo(`${a.codigo}: custodio actualizado`) }
+    catch (e) { setErr((e as Error).message) } finally { setGuardando(false) }
+  }
+  return (
+    <Modal titulo={`Reasignar custodio · ${a.codigo}`} onClose={onClose} onGuardar={guardar} guardando={guardando} error={err}>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+        <Campo label="Persona"><Combo value={personaId} onChange={v => setPersonaId(+v)}
+          opciones={[{ id: 0, texto: 'Ninguna (área o sin asignar)' }, ...personas.filter(p => p.activo || p.id === a.personaId).map(p => ({ id: p.id, texto: `${p.apellidos} ${p.nombres}`.trim() }))]} /></Campo>
+        {!personaId && <Campo label="Área custodia"><Combo value={area} onChange={v => setArea(String(v))}
+          opciones={[{ id: '', texto: 'Sin asignar' }, ...cat.areas.filter(x => x.activo || x.nombre === area).map(x => ({ id: x.nombre, texto: x.nombre }))]} /></Campo>}
+      </div>
+    </Modal>
+  )
+}
+
 function FormActivo({ cat, personas, activo, onClose, onGuardado }: {
   cat: Catalogos; personas: Persona[]; activo: Activo | null; onClose: () => void; onGuardado: (codigo?: string) => void
 }) {
-  const [tipo, setTipo] = useState(activo?.tipo ?? 'Hardware')
+  // Primero la clase (Cómputo, Red…); la categoría define el tipo y el prefijo del código
+  const sinClase = cat.categorias.some(c => c.claseId == null && c.activo)
+  const [claseId, setClaseId] = useState<number>(activo
+    ? cat.categorias.find(c => c.id === activo.categoriaId)?.claseId ?? 0
+    : cat.clases[0]?.id ?? 0)
+  const [attrs, setAttrs] = useState<Record<string, string>>(() => {
+    try { return Object.fromEntries(Object.entries(activo?.atributos ? JSON.parse(activo.atributos) as Record<string, unknown> : {}).map(([k, v]) => [k, String(v)])) }
+    catch { return {} }
+  })
   const [f, setF] = useState({
     nombre: activo?.nombre ?? '', categoriaId: activo?.categoriaId ?? 0, sedeId: activo?.sedeId ?? 0,
     zonaId: activo?.zonaId ?? 0, personaId: activo?.personaId ?? 0,
@@ -420,6 +563,7 @@ function FormActivo({ cat, personas, activo, onClose, onGuardado }: {
     centroCosto: activo?.centroCosto ?? '', numeroLinea: activo?.numeroLinea ?? '', planTarifario: activo?.planTarifario ?? '',
     dominio: activo?.dominio ?? '', virtualizacion: activo?.virtualizacion ?? 'Fisico', hostId: activo?.hostId ?? 0,
     instaladoEnId: activo?.instaladoEnId ?? 0, operador: activo?.operador ?? '',
+    zonaTexto: activo?.zonaTexto ?? '', custodioArea: activo?.custodioArea ?? '',
   })
   const [codigo, setCodigo] = useState(activo?.codigo ?? '')
   const [manual, setManual] = useState(false)
@@ -431,14 +575,23 @@ function FormActivo({ cat, personas, activo, onClose, onGuardado }: {
   const txt = (campo: keyof typeof f, max = 100, type = 'text') =>
     <input type={type} className="bit-input w-full" maxLength={max} value={f[campo] as string} onChange={e => set({ [campo]: e.target.value })} />
 
-  const categorias = cat.categorias.filter(c => c.tipo === tipo && (c.activo || c.id === activo?.categoriaId))
+  const categorias = cat.categorias.filter(c => (claseId ? c.claseId === claseId : c.claseId == null) && (c.activo || c.id === activo?.categoriaId))
+  const categoria = cat.categorias.find(c => c.id === f.categoriaId)
+  const tipo = categoria?.tipo ?? ''
+  const prefijo = (c: { tipo: string; codigo: string }) => `${cat.tipos.find(t => t.id === c.tipo)?.prefijo ?? c.tipo}-${c.codigo}`
   const sedes = cat.sedes.filter(s => s.activo || s.id === activo?.sedeId)
   const zonas = cat.zonas.filter(z => z.sedeId === f.sedeId && (z.activo || z.id === activo?.zonaId))
 
-  // Cada categoría decide qué campos se ven (Ajustes → Categorías)
-  const campos = cat.categorias.find(c => c.id === f.categoriaId)?.campos
+  // Se ven los campos que la categoría pide (Ajustes → Categorías) y, además, todos los atributos de su clase
+  const campos = categoria?.campos
+  const defClase = cat.clases.find(k => k.id === categoria?.claseId)?.atributos ?? []
+  const CAMPO_DE: Record<string, string> = { planTarifario: 'plan', instalado_en: 'instaladoEn' }
+  const deClase = new Set(defClase.filter(d => d.origen !== 'json').map(d => CAMPO_DE[d.clave] ?? d.clave))
+  const atributosJson = defClase.filter(d => d.origen === 'json').sort((a, b) => (a.orden ?? 99) - (b.orden ?? 99))
   const virtual = !!campos?.includes('virtualizacion') && esVirtual(f.virtualizacion)
-  const ver = (id: string) => !!campos?.includes(id) && !(virtual && SOLO_FISICO.includes(id))
+  const ver = (id: string) => (!!campos?.includes(id) || deClase.has(id)) && !(virtual && SOLO_FISICO.includes(id))
+  // Lo obligatorio lo decide solo la categoría (la clase muestra, no exige)
+  const pide = (id: string) => !!campos?.includes(id) && !(virtual && SOLO_FISICO.includes(id))
   const [hosts, setHosts] = useState<Host[]>([])
   useEffect(() => { inventarioApi.hosts().then(setHosts).catch(() => {}) }, [])
   const [equipos, setEquipos] = useState<Equipo[]>([])
@@ -448,7 +601,7 @@ function FormActivo({ cat, personas, activo, onClose, onGuardado }: {
   // Cada equipo seguido de lo que tiene dentro: router, y debajo su línea
   const enArbol = (padre: number): Instalado[] => instalados.filter(i => i.instaladoEnId === padre).flatMap(i => [i, ...enArbol(i.id)])
   const telefonia = ver('numeroLinea') || ver('plan')
-  const obligatorio = (id: string, label: string) => tipo === 'Hardware' && ver(id) ? `${label} *` : label
+  const obligatorio = (id: string, label: string) => tipo === 'Hardware' && pide(id) ? `${label} *` : label
 
   // Marca y modelo salen del catálogo; se conserva lo que el activo ya tuviera aunque no esté en él
   const disponibles = cat.modelos.filter(m => m.activo)
@@ -473,9 +626,9 @@ function FormActivo({ cat, personas, activo, onClose, onGuardado }: {
     if (!f.categoriaId) { setErr('Elige la categoría'); return }
     if (!f.sedeId) { setErr('Elige la sede'); return }
     if (tipo === 'Hardware') {
-      if (ver('fechaCompra') && !f.fechaCompra) { setErr('En equipos la fecha de compra es obligatoria'); return }
-      if (ver('garantiaFin') && !f.garantiaFin) { setErr('En equipos el fin de garantía es obligatorio'); return }
-      if (ver('costo') && f.costo === '') { setErr('En equipos el costo es obligatorio'); return }
+      if (pide('fechaCompra') && !f.fechaCompra) { setErr('En equipos la fecha de compra es obligatoria'); return }
+      if (pide('garantiaFin') && !f.garantiaFin) { setErr('En equipos el fin de garantía es obligatorio'); return }
+      if (pide('costo') && f.costo === '') { setErr('En equipos el costo es obligatorio'); return }
     }
     if (f.fechaCompra && f.garantiaFin && f.garantiaFin < f.fechaCompra) { setErr('El fin de garantía no puede ser anterior a la compra'); return }
     const o = (s: string) => s.trim() || null
@@ -487,6 +640,8 @@ function FormActivo({ cat, personas, activo, onClose, onGuardado }: {
       centroCosto: o(f.centroCosto), numeroLinea: o(f.numeroLinea), planTarifario: o(f.planTarifario),
       dominio: o(f.dominio), virtualizacion: f.virtualizacion, hostId: virtual ? f.hostId || null : null,
       instaladoEnId: f.instaladoEnId || null, operador: o(f.operador),
+      zonaTexto: o(f.zonaTexto), custodioArea: f.personaId ? null : o(f.custodioArea),
+      atributos: Object.fromEntries(atributosJson.map(d => [d.clave, attrs[d.clave] ?? ''])),
     }
     // Lo que la categoría oculta no se toca: conserva lo que el activo ya tenía
     const ocultos = Object.fromEntries(cat.campos.filter(c => !ver(c.id)).map(c => {
@@ -506,11 +661,11 @@ function FormActivo({ cat, personas, activo, onClose, onGuardado }: {
 
   return (
     <Modal titulo={activo ? 'Editar activo' : 'Agregar activo'} onClose={onClose} onGuardar={guardar} guardando={guardando} error={err}>
-      <div className="bit-label">Tipo</div>
+      <div className="bit-label">Clase</div>
       <div className="flex flex-wrap gap-2 mb-3">
-        {cat.tipos.map(t => (
-          <button key={t.id} type="button" className="bit-chip" aria-pressed={tipo === t.id}
-            onClick={() => { setTipo(t.id); set({ categoriaId: 0 }) }}>{t.nombre} ({t.prefijo})</button>
+        {[...cat.clases.map(k => ({ id: k.id, nombre: k.nombre })), ...(sinClase ? [{ id: 0, nombre: 'Sin clase' }] : [])].map(k => (
+          <button key={k.id} type="button" className="bit-chip" aria-pressed={claseId === k.id}
+            onClick={() => { setClaseId(k.id); set({ categoriaId: 0 }) }}>{k.nombre}</button>
         ))}
       </div>
 
@@ -520,7 +675,7 @@ function FormActivo({ cat, personas, activo, onClose, onGuardado }: {
           // La telefonía se factura en soles
           set({ categoriaId: +v, ...(!activo && c ? { moneda: c.campos.includes('plan') ? 'PEN' : 'USD' } : {}) })
         }}
-          opciones={[{ id: 0, texto: 'Elige…' }, ...categorias.map(c => ({ id: c.id, texto: `${c.codigo} · ${c.nombre}` }))]} /></Campo>
+          opciones={[{ id: 0, texto: categorias.length ? 'Elige…' : 'Esta clase no tiene categorías' }, ...categorias.map(c => ({ id: c.id, texto: `${prefijo(c)} · ${c.nombre}` }))]} /></Campo>
         <Campo label="Sede"><Combo value={f.sedeId} onChange={v => set({ sedeId: +v, zonaId: 0 })}
           opciones={[{ id: 0, texto: 'Elige…' }, ...sedes.map(s => ({ id: s.id, texto: `${s.codigo} · ${s.nombre}` }))]} /></Campo>
         {(!campos || ver('zona')) && <Campo label="Zona / vía"><Combo value={f.zonaId} disabled={!f.sedeId} onChange={v => set({ zonaId: +v })}
@@ -554,6 +709,10 @@ function FormActivo({ cat, personas, activo, onClose, onGuardado }: {
         </Campo>
         {ver('instaladoEn') && <Campo label="Instalado en"><Combo value={f.instaladoEnId} onChange={v => set({ instaladoEnId: +v })}
           opciones={[{ id: 0, texto: 'Sin indicar' }, ...equipos.filter(e => e.id !== activo?.id).map(e => ({ id: e.id, texto: `${e.nombre} · ${e.codigo}` }))]} /></Campo>}
+        <Campo label="Ubicación (km, vía, ambiente…)"><input className="bit-input w-full" maxLength={120} value={f.zonaTexto}
+          placeholder="km 440+000 · S-N, Vía 3, Sala de equipos…" onChange={e => set({ zonaTexto: e.target.value })} /></Campo>
+        {ver('responsable') && !f.personaId && <Campo label="Área custodia"><Combo value={f.custodioArea} onChange={v => set({ custodioArea: String(v) })}
+          opciones={opciones(cat.areas.filter(a => a.activo).map(a => a.nombre), f.custodioArea, 'Sin área')} /></Campo>}
         {ver('responsable') && <Campo label="Responsable"><Combo value={f.personaId} onChange={v => set({ personaId: +v })}
           opciones={[{ id: 0, texto: 'Sin responsable' }, ...personas.filter(p => p.activo || p.id === activo?.personaId).map(p => ({ id: p.id, texto: `${p.apellidos} ${p.nombres}`.trim() }))]} /></Campo>}
         <Campo label="Estado"><Combo value={f.estado} onChange={v => set({ estado: String(v) })}
@@ -597,6 +756,29 @@ function FormActivo({ cat, personas, activo, onClose, onGuardado }: {
         )}
         <Campo label="Notas" ancho><textarea rows={2} maxLength={1000} className="bit-field sigma-input" value={f.notas} onChange={e => set({ notas: e.target.value })} /></Campo>
       </div>
+
+      {atributosJson.length > 0 && (
+        <fieldset style={{ marginTop: 14 }}>
+          <legend className="bit-label">Atributos · {cat.clases.find(k => k.id === categoria?.claseId)?.nombre}</legend>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
+            {atributosJson.map(d => {
+              const v = attrs[d.clave] ?? ''
+              const poner = (x: string) => { setAttrs(a => ({ ...a, [d.clave]: x })); setErr('') }
+              return (
+                <Campo key={d.clave} label={d.etiqueta}>
+                  {d.tipo === 'lista' ? <Combo value={v} onChange={x => poner(String(x))} opciones={opciones(d.opciones ?? [], v, 'Sin indicar')} />
+                  : d.tipo === 'bool' ? <Combo value={v} onChange={x => poner(String(x))} opciones={[{ id: '', texto: 'Sin indicar' }, { id: 'true', texto: 'Sí' }, { id: 'false', texto: 'No' }]} />
+                  : <input className="bit-input w-full" maxLength={200} value={d.tipo === 'fecha' ? v.slice(0, 10) : v}
+                      type={d.tipo === 'numero' ? 'number' : d.tipo === 'fecha' ? 'date' : 'text'} step={d.tipo === 'numero' ? 'any' : undefined}
+                      onChange={e => poner(e.target.value)} />}
+                </Campo>
+              )
+            })}
+          </div>
+        </fieldset>
+      )}
+
+      {activo && <Relaciones activoId={activo.id} />}
 
       {activo && instalados.length > 0 && (
         <div style={{ marginTop: 12 }}>

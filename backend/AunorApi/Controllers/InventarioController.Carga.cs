@@ -322,6 +322,8 @@ public partial class InventarioController
         db.InvActivos.AddRange(nuevos.Select(x => x.Activo));
         try { await db.SaveChangesAsync(); }       // una sola transacción
         catch (DbUpdateException) { return Mal("No se pudo guardar: alguien registró activos al mismo tiempo. Vuelve a subir el archivo"); }
+        foreach (var x in nuevos) RegistrarHistorial(x.Activo.Id, "alta", new Dictionary<string, string?[]> { ["origen"] = [null, "carga masiva"] });
+        await db.SaveChangesAsync();
         await audit.RegistrarAsync("INVENTARIO_CARGA_MASIVA", null, $"{nuevos.Count} activos desde {Path.GetFileName(archivo.FileName)}");
         return Ok(new { creados = nuevos.Count });
     }

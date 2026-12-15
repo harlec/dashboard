@@ -15,7 +15,7 @@ export interface Clase { id: number; clave: string; nombre: string; atributos: A
 export interface Detalle {
   id: number; codigo: string; clase: string | null; notas: string | null
   atributos: { clave: string; etiqueta: string; valor: string | null }[]
-  relaciones: { etiqueta: string; id: number | null; codigo: string | null; nombre: string; texto: string | null }[]
+  relaciones: { etiqueta: string; id: number | null; codigo: string | null; nombre: string; texto: string | null; relacionId: number | null }[]
   ciclo: {
     adquisicion: string | null; garantiaHasta: string | null; alta: string | null
     ultimoCambio: { texto: string; fecha: string | null; usuario: string | null }; incidenciasAbiertas: number | null
@@ -30,6 +30,8 @@ export interface Monitoreo {
   llamadaFecha?: string | null; llamadaOk?: boolean | null; llamadaDuracionSeg?: number | null
   telefonoPoste?: string | null; telefonoInventario?: string | null
 }
+export interface CambioHistorial { id: number; fecha: string; usuario: string; accion: string; detalle: string | null }
+export interface TipoRelacion { clave: string; directo: string; inverso: string }
 export interface FilaConciliacion {
   poste: number | null; telefono: string | null
   estado: 'ok' | 'sin_telefono' | 'sin_modulo' | 'no_registrado' | 'otro_equipo' | 'sin_monitoreo'; mensaje: string
@@ -52,8 +54,10 @@ export interface ActivoInput {
   dominio: string | null; virtualizacion: string | null; hostId: number | null
   instaladoEnId: number | null; operador: string | null
   correlativo?: number | null
+  // Fase 4: atributos de la clase guardados aparte (vacío = se borra), ubicación libre y área custodia
+  atributos?: Record<string, string>; zonaTexto?: string | null; custodioArea?: string | null
 }
-export interface Activo extends Omit<ActivoInput, 'correlativo'> {
+export interface Activo extends Omit<ActivoInput, 'correlativo' | 'atributos' | 'zonaTexto' | 'custodioArea'> {
   id: number; codigo: string; categoria: string; tipo: string; claseId: number | null; atributos: string | null; sede: string; zona: string | null; zonaTexto: string | null; posibleDuplicado: boolean; custodioArea: string | null; persona: string | null
 }
 export interface Host { id: number; codigo: string; nombre: string; hostname: string | null }
@@ -104,6 +108,14 @@ export const inventarioApi = {
   retirar: (id: number) => req<{ id: number; codigo: string }>(`/activos/${id}/retirar`, { method: 'POST' }),
   conteos: (f: Filtros) => req<{ total: number; porClase: { claseId: number | null; total: number }[] }>(`/activos/conteos?${qs({ ...f, claseId: undefined, orden: undefined, dir: undefined })}`),
   detalle: (id: number) => req<Detalle>(`/activos/${id}/detalle`),
+  historial: (id: number) => req<CambioHistorial[]>(`/activos/${id}/historial`),
+  cambiarEstado: (id: number, estado: string) => req<{ id: number }>(`/activos/${id}/estado`, cuerpo('POST', { estado })),
+  reasignar: (id: number, personaId: number | null, area: string | null) => req<{ id: number }>(`/activos/${id}/custodio`, cuerpo('POST', { personaId, area })),
+  tiposRelacion: () => req<TipoRelacion[]>('/relaciones/tipos'),
+  opcionesActivos: () => req<Equipo[]>('/activos/opciones'),
+  agregarRelacion: (id: number, tipo: string, destinoId: number | null, destinoTexto: string | null) =>
+    req<unknown>(`/activos/${id}/relaciones`, cuerpo('POST', { tipo, destinoId, destinoTexto })),
+  quitarRelacion: (id: number, relacionId: number) => req<void>(`/activos/${id}/relaciones/${relacionId}`, { method: 'DELETE' }),
   conciliacionPostesSos: () => req<{ postesActivos: number; coinciden: number; filas: FilaConciliacion[] }>('/conciliacion/postes-sos'),
   exportarUrl: (f: Filtros) => `${BASE}/exportar?${qs(f)}`,
   plantillaUrl: (categoriaId: number | null) => `${BASE}/plantilla?${qs({ categoriaId })}`,

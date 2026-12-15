@@ -63,7 +63,7 @@ public partial class InventarioController
         object Ref(int vid, string etiqueta)
         {
             var v = vecinos.First(x => x.Id == vid);
-            return new { etiqueta, id = (int?)v.Id, v.Codigo, v.Nombre, texto = v.ZonaTexto };
+            return new { etiqueta, id = (int?)v.Id, v.Codigo, v.Nombre, texto = v.ZonaTexto, relacionId = (int?)null };
         }
         var relaciones = new List<object>();
         if (a.InstaladoEnId is { } ins && vecinos.Any(x => x.Id == ins)) relaciones.Add(Ref(ins, "Instalado en"));
@@ -82,9 +82,9 @@ public partial class InventarioController
             var otro = directa ? r.DestinoId : r.OrigenId;
             var etiqueta = directa ? r.Tipo.Directo : r.Tipo.Inverso;
             if (otro is { } oid && otrosActivos.TryGetValue(oid, out var o))
-                relaciones.Add(new { etiqueta, id = (int?)oid, o.Codigo, o.Nombre, texto = o.ZonaTexto });
+                relaciones.Add(new { etiqueta, id = (int?)oid, o.Codigo, o.Nombre, texto = o.ZonaTexto, relacionId = (int?)r.Id });
             else if (directa && r.DestinoTexto is not null)
-                relaciones.Add(new { etiqueta, id = (int?)null, Codigo = (string?)null, Nombre = r.DestinoTexto, texto = (string?)null });
+                relaciones.Add(new { etiqueta, id = (int?)null, Codigo = (string?)null, Nombre = r.DestinoTexto, texto = (string?)null, relacionId = (int?)r.Id });
         }
 
         // Atributos de la clase, en su orden; después las columnas con valor que la clase no define
