@@ -197,7 +197,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             foreach (var p in new[] { nameof(InvActivo.Marca), nameof(InvActivo.Modelo), nameof(InvActivo.Serie), nameof(InvActivo.Hostname), nameof(InvActivo.CodigoInventario) })
                 e.Property(p).HasMaxLength(100);
             e.Property(x => x.Dominio).HasMaxLength(100); e.Property(x => x.Virtualizacion).HasMaxLength(10);
-            e.Property(x => x.CentroCosto).HasMaxLength(50); e.Property(x => x.NumeroLinea).HasMaxLength(20); e.Property(x => x.PlanTarifario).HasMaxLength(100);
+            e.Property(x => x.CentroCosto).HasMaxLength(50); e.Property(x => x.NumeroLinea).HasMaxLength(20); e.Property(x => x.PlanTarifario).HasMaxLength(100); e.Property(x => x.Operador).HasMaxLength(50);
             e.Property(x => x.Ip).HasMaxLength(45); e.Property(x => x.Mac).HasMaxLength(45); e.Property(x => x.Notas).HasMaxLength(1000);
             e.HasOne(x => x.Categoria).WithMany().HasForeignKey(x => x.CategoriaId).OnDelete(DeleteBehavior.NoAction);
             e.HasOne(x => x.Sede).WithMany().HasForeignKey(x => x.SedeId).OnDelete(DeleteBehavior.NoAction);

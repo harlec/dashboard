@@ -6,7 +6,7 @@ import { severidadDac as severidadDacBase } from '../lib/dac'
 // autocontenido para la página Vías: misma forma (estaciones × tipo de equipo ×
 // vía + fila DAC + fila PMV), mismos colores y el mismo switch "Resaltar solo
 // fallas" (misma clave de localStorage, así que la preferencia se comparte).
-// Pide el % de discrepancia DAC por su cuenta (24 h, refresco cada hora).
+// Pide el % de discrepancia DAC por su cuenta (última hora, refresco cada minuto).
 
 const ALEATICA = { verde: '#72BF44', musgo: '#0DB14B', naranja: '#F99B1C' } as const
 
@@ -100,9 +100,9 @@ export function MatrizEquipos({ estaciones, onEquipoClick, rowH = 32 }: Props) {
   })
 
   useEffect(() => {
-    const cargar = () => { api.discrepanciasVias('24h').then(setVias).catch(() => {}) }
+    const cargar = () => { api.discrepanciasVias('1h').then(setVias).catch(() => {}) }
     cargar()
-    const id = setInterval(cargar, 60 * 60_000)
+    const id = setInterval(cargar, 60_000)
     return () => clearInterval(id)
   }, [])
   const viasPorVia = useMemo(() => {
@@ -161,9 +161,9 @@ export function MatrizEquipos({ estaciones, onEquipoClick, rowH = 32 }: Props) {
         const eqDac = via.equipos.find(e => e.tipoNombre === 'DAC')
         if (!eqDac) return chipDe('na', soloFallas, via.numero, `DAC vía ${via.numero} — no instalado`)
         const v = viasPorVia.get(`${clave}|${via.numero}`)
-        if (!v) return chipDe('na', soloFallas, via.numero, `DAC vía ${via.numero} — sin tránsito en las últimas 24h`)
+        if (!v) return chipDe('na', soloFallas, via.numero, `DAC vía ${via.numero} — sin tránsito en la última hora`)
         return chipDe(severidadDac(v), soloFallas, `${Math.round(v.pct)}%`,
-          `DAC vía ${via.numero} — ${v.pct.toFixed(1)}% discrepancia (${v.total}/${v.totalTransitos} tránsitos, 24h)`)
+          `DAC vía ${via.numero} — ${v.pct.toFixed(1)}% discrepancia (${v.total}/${v.totalTransitos} tránsitos, última hora)`)
       }))
 
       const pmvFila: Chip[] = pmvVias.map(via => {

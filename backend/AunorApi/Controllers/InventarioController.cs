@@ -17,7 +17,7 @@ public record InvActivoRequest(
     string? Marca, string? Modelo, string? Serie, string? Hostname, string? Ip, string? Mac, string? CodigoInventario,
     DateTime? FechaCompra, DateTime? GarantiaFin, string? Notas, int? Correlativo = null, decimal? Costo = null, string? Moneda = null,
     string? CentroCosto = null, string? NumeroLinea = null, string? PlanTarifario = null,
-    string? Dominio = null, string? Virtualizacion = null, int? HostId = null);
+    string? Dominio = null, string? Virtualizacion = null, int? HostId = null, int? InstaladoEnId = null, string? Operador = null);
 
 public record InvPersonaRequest(
     string? Apellidos, string? Nombres, string? CodigoSap, string? Area, string? Puesto, string? Correo, int? SedeId, bool? Activo,
@@ -79,7 +79,7 @@ public partial class InventarioController(AppDbContext db, AuditService audit) :
     }
 
     // ─────────────────────────── Activos ───────────────────────────
-    IQueryable<InvActivo> Filtrar(string? q, string? tipo, int? sedeId, int? categoriaId, string? estado, int? personaId)
+    IQueryable<InvActivo> Filtrar(string? q, string? tipo, int? sedeId, int? categoriaId, string? estado, int? personaId, string? operador = null)
     {
         var r = db.InvActivos.AsNoTracking().Where(x => !x.Eliminado);
         if (!string.IsNullOrWhiteSpace(tipo))   r = r.Where(x => x.Categoria.Tipo == tipo);
@@ -87,12 +87,19 @@ public partial class InventarioController(AppDbContext db, AuditService audit) :
         if (categoriaId is { } c)               r = r.Where(x => x.CategoriaId == c);
         if (!string.IsNullOrWhiteSpace(estado)) r = r.Where(x => x.Estado == estado);
         if (personaId is { } p)                 r = r.Where(x => x.PersonaId == p);
+        if (!string.IsNullOrWhiteSpace(operador)) r = r.Where(x => x.Operador == operador);
         if (!string.IsNullOrWhiteSpace(q))
         {
             var t = q.Trim();
-            r = r.Where(x => x.Codigo.Contains(t) || x.Nombre.Contains(t)
+            // Equipos o puntos que coinciden por nombre, código o categoría (poste SOS, puente…): también salen
+            // lo instalado en ellos y lo instalado en lo que está en ellos (punto → router → línea)
+            var coinciden = db.InvActivos.Where(h => !h.Eliminado && (h.Codigo.Contains(t) || h.Nombre.Contains(t) || h.Categoria.Nombre.Contains(t)))
+                .Select(h => h.Id);
+            r = r.Where(x => x.Codigo.Contains(t) || x.Nombre.Contains(t) || x.Categoria.Nombre.Contains(t)
+                || (x.InstaladoEnId != null && coinciden.Contains(x.InstaladoEnId.Value))
+                || (x.InstaladoEnId != null && db.InvActivos.Any(h => h.Id == x.InstaladoEnId && h.InstaladoEnId != null && coinciden.Contains(h.InstaladoEnId.Value)))
                 || (x.Serie != null && x.Serie.Contains(t)) || (x.Hostname != null && x.Hostname.Contains(t))
-                || (x.Ip != null && x.Ip.Contains(t)) || (x.NumeroLinea != null && x.NumeroLinea.Contains(t)) || (x.CodigoInventario != null && x.CodigoInventario.Contains(t)));
+                || (x.Ip != null && x.Ip.Contains(t)) || (x.NumeroLinea != null && x.NumeroLinea.Contains(t)) || (x.Operador != null && x.Operador.Contains(t)) || (x.CodigoInventario != null && x.CodigoInventario.Contains(t)));
         }
         return r;
     }
@@ -107,7 +114,7 @@ public partial class InventarioController(AppDbContext db, AuditService audit) :
         x.PersonaId, persona = x.Persona is null ? null : $"{x.Persona.Apellidos} {x.Persona.Nombres}".Trim(),
         x.Estado, x.Criticidad, x.Marca, x.Modelo, x.Serie, x.Hostname, x.Ip, x.Mac, x.CodigoInventario,
         x.FechaCompra, x.GarantiaFin, x.Costo, x.Moneda, x.Notas, x.CentroCosto, x.NumeroLinea, x.PlanTarifario,
-        x.Dominio, x.Virtualizacion, x.HostId,
+        x.Dominio, x.Virtualizacion, x.HostId, x.InstaladoEnId, x.Operador,
     };
 
     // Códigos de los servidores físicos donde corren las máquinas virtuales de la lista
@@ -115,6 +122,43 @@ public partial class InventarioController(AppDbContext db, AuditService audit) :
     {
         var ids = filas.Where(x => x.HostId != null).Select(x => x.HostId!.Value).Distinct().ToList();
         return await db.InvActivos.AsNoTracking().Where(x => ids.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Codigo);
+    }
+
+    // Nombre y código de los equipos donde están instalados los de la lista
+    async Task<Dictionary<int, string>> Contenedores(IEnumerable<InvActivo> filas)
+    {
+        var ids = filas.Where(x => x.InstaladoEnId != null).Select(x => x.InstaladoEnId!.Value).Distinct().ToList();
+        var cont = await db.InvActivos.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Nombre, x.Codigo, x.InstaladoEnId }).ToListAsync();
+        // el punto (poste o puente) donde está el equipo, para que la línea diga también dónde queda
+        var padresIds = cont.Where(x => x.InstaladoEnId != null).Select(x => x.InstaladoEnId!.Value).Distinct().ToList();
+        var padres = await db.InvActivos.AsNoTracking().Where(x => padresIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Nombre);
+        return cont.ToDictionary(x => x.Id, x => x.InstaladoEnId != null && padres.TryGetValue(x.InstaladoEnId.Value, out var punto)
+            ? $"{x.Nombre} ({x.Codigo}) › {punto}" : $"{x.Nombre} ({x.Codigo})");
+    }
+
+    // Equipos y puntos donde se puede instalar algo (una línea no contiene nada)
+    [HttpGet("equipos")]
+    public async Task<IActionResult> Equipos() => Ok(await db.InvActivos.AsNoTracking()
+        .Where(x => !x.Eliminado && x.NumeroLinea == null).OrderBy(x => x.Nombre)
+        .Select(x => new { x.Id, x.Codigo, x.Nombre }).ToListAsync());
+
+    // Todo lo que cuelga de un equipo, por niveles: poste → router → línea
+    [HttpGet("activos/{id:int}/instalados")]
+    public async Task<IActionResult> Instalados(int id)
+    {
+        var lista = new List<object>();
+        var vistos = new HashSet<int> { id };
+        var padres = new List<int> { id };
+        for (var nivel = 1; padres.Count > 0 && nivel <= 5; nivel++)
+        {
+            var hijos = await db.InvActivos.AsNoTracking().Include(x => x.Categoria)
+                .Where(x => !x.Eliminado && x.InstaladoEnId != null && padres.Contains(x.InstaladoEnId.Value))
+                .OrderBy(x => x.Nombre).ToListAsync();
+            hijos = hijos.Where(x => vistos.Add(x.Id)).ToList();
+            lista.AddRange(hijos.Select(x => new { x.Id, x.Codigo, x.Nombre, categoria = x.Categoria.Nombre, x.NumeroLinea, x.Operador, nivel, x.InstaladoEnId }));
+            padres = hijos.Select(x => x.Id).ToList();
+        }
+        return Ok(lista);
     }
 
     // Servidores físicos que pueden alojar máquinas virtuales
@@ -126,15 +170,15 @@ public partial class InventarioController(AppDbContext db, AuditService audit) :
     [HttpGet("activos")]
     public async Task<IActionResult> Activos(
         [FromQuery] string? q, [FromQuery] string? tipo, [FromQuery] int? sedeId, [FromQuery] int? categoriaId,
-        [FromQuery] string? estado, [FromQuery] int? personaId, [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
+        [FromQuery] string? estado, [FromQuery] int? personaId, [FromQuery] string? operador, [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
     {
         pageSize = Math.Clamp(pageSize, 1, 100); page = Math.Max(1, page);
-        var query = Filtrar(q, tipo, sedeId, categoriaId, estado, personaId);
+        var query = Filtrar(q, tipo, sedeId, categoriaId, estado, personaId, operador);
         var total = await query.CountAsync();
         var filas = await ConRelaciones(query).OrderByDescending(x => x.CreadoEn).ThenByDescending(x => x.Id)
             .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
         var hosts = await CodigosDeHost(filas);
-        return Ok(new { total, page, pageSize, items = filas.Select(Proyectar), hosts });
+        return Ok(new { total, page, pageSize, items = filas.Select(Proyectar), hosts, contenedores = await Contenedores(filas) });
     }
 
     // Devuelve el primer error de validación o null
@@ -148,6 +192,9 @@ public partial class InventarioController(AppDbContext db, AuditService audit) :
         if (r.CentroCosto?.Length > 50) return "El centro de costo admite hasta 50 caracteres";
         if (r.NumeroLinea?.Length > 20) return "El número de línea admite hasta 20 caracteres";
         if (r.PlanTarifario?.Length > 100) return "El plan tarifario admite hasta 100 caracteres";
+        if (r.Operador?.Length > 50) return "El operador admite hasta 50 caracteres";
+        if (r.InstaladoEnId is { } eq && !await db.InvActivos.AnyAsync(x => x.Id == eq && !x.Eliminado && x.NumeroLinea == null))
+            return "El equipo donde está instalado no existe o es una línea";
         if (r.Notas?.Length > 1000) return "Las notas admiten hasta 1000 caracteres";
         if (r.PersonaId is { } p && !await db.InvPersonas.AnyAsync(x => x.Id == p)) return "La persona no existe";
         if (r.Moneda is not null && r.Moneda is not ("USD" or "PEN")) return "Moneda inválida (USD o PEN)";
@@ -189,6 +236,7 @@ public partial class InventarioController(AppDbContext db, AuditService audit) :
         if (R.EsVirtual(r.Virtualizacion))
             (a.Marca, a.Modelo, a.Serie, a.CodigoInventario, a.FechaCompra, a.GarantiaFin, a.Costo) = (null, null, null, null, null, null, null);
         a.CentroCosto = Limpio(r.CentroCosto); a.NumeroLinea = Limpio(r.NumeroLinea); a.PlanTarifario = Limpio(r.PlanTarifario);
+        a.InstaladoEnId = r.InstaladoEnId; a.Operador = Limpio(r.Operador);
     }
 
     // Dos equipos con la misma serie y marca suelen ser un alta repetida
@@ -203,6 +251,20 @@ public partial class InventarioController(AppDbContext db, AuditService audit) :
     }
 
     Task<int> MaquinasEn(int hostId) => db.InvActivos.CountAsync(x => x.HostId == hostId && !x.Eliminado);
+
+    Task<int> EquiposEn(int id) => db.InvActivos.CountAsync(x => x.InstaladoEnId == id && !x.Eliminado);
+
+    // Un equipo no puede quedar instalado dentro de sí mismo, ni directamente ni a través de otros
+    async Task<bool> FormaCiclo(int id, int? destino)
+    {
+        var vistos = new HashSet<int>();
+        while (destino is { } d && vistos.Add(d))
+        {
+            if (d == id) return true;
+            destino = await db.InvActivos.Where(x => x.Id == d).Select(x => x.InstaladoEnId).FirstOrDefaultAsync();
+        }
+        return false;
+    }
 
     async Task<string?> LineaRepetida(InvActivoRequest r, int? exceptoId)
     {
@@ -257,6 +319,8 @@ public partial class InventarioController(AppDbContext db, AuditService audit) :
 
         if (r.Virtualizacion != "Fisico" && await MaquinasEn(id) is > 0 and var vms)
             return Mal($"Tiene {vms} máquina(s) virtual(es): muévelas antes de cambiar el tipo de servidor");
+        if (await FormaCiclo(id, r.InstaladoEnId)) return Mal("Un equipo no puede estar instalado dentro de sí mismo");
+        if (Limpio(r.NumeroLinea) is not null && await EquiposEn(id) > 0) return Mal("Tiene equipos instalados: no puede ser una línea");
 
         activo.CategoriaId = r.CategoriaId; activo.SedeId = r.SedeId; activo.ZonaId = r.ZonaId;
         Copiar(activo, r);
@@ -274,6 +338,8 @@ public partial class InventarioController(AppDbContext db, AuditService audit) :
         if (activo is null) return NotFound();
         if (await MaquinasEn(id) is > 0 and var vms)
             return Mal($"Tiene {vms} máquina(s) virtual(es): muévelas antes de quitarlo");
+        if (await EquiposEn(id) is > 0 and var dentro)
+            return Mal($"Tiene {dentro} equipo(s) o línea(s) instalados: muévelos antes de quitarlo");
         activo.Eliminado = true; activo.ModificadoEn = DateTime.Now;
         await db.SaveChangesAsync();
         await audit.RegistrarAsync("INVENTARIO_ELIMINADO", $"activo:{id}", activo.Codigo);
@@ -310,18 +376,19 @@ public partial class InventarioController(AppDbContext db, AuditService audit) :
     [HttpGet("exportar")]
     public async Task<IActionResult> Exportar(
         [FromQuery] string? q, [FromQuery] string? tipo, [FromQuery] int? sedeId, [FromQuery] int? categoriaId,
-        [FromQuery] string? estado, [FromQuery] int? personaId)
+        [FromQuery] string? estado, [FromQuery] int? personaId, [FromQuery] string? operador)
     {
-        var filas = await ConRelaciones(Filtrar(q, tipo, sedeId, categoriaId, estado, personaId))
+        var filas = await ConRelaciones(Filtrar(q, tipo, sedeId, categoriaId, estado, personaId, operador))
             .OrderBy(x => x.Codigo).Take(20000).ToListAsync();
 
         var hosts = await CodigosDeHost(filas);
+        var contenedores = await Contenedores(filas);
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("Inventario");
         string[] cab = ["Código", "Nombre", "Tipo", "Categoría", "Sede", "Zona", "Responsable", "Estado", "Criticidad", "Marca", "Modelo",
                         "Serie", "Hostname", "IP", "MAC", "Cód. inventario", "Fecha compra", "Fin garantía", "Costo", "Moneda", "Antigüedad (años)", "Notas",
                         "Centro de costo", "N.º de línea", "Plan tarifario",
-                        "Dominio", "Tipo de servidor", "Host físico"];
+                        "Dominio", "Tipo de servidor", "Host físico", "Instalado en", "Operador"];
         for (var i = 0; i < cab.Length; i++) ws.Cell(1, i + 1).Value = cab[i];
         var head = ws.Range(1, 1, 1, cab.Length);
         head.Style.Font.Bold = true; head.Style.Fill.BackgroundColor = XLColor.FromHtml("#1F4E5F"); head.Style.Font.FontColor = XLColor.White;
@@ -345,6 +412,8 @@ public partial class InventarioController(AppDbContext db, AuditService audit) :
             ws.Cell(row, 26).Value = a.Dominio ?? "";
             ws.Cell(row, 27).Value = a.Virtualizacion is null ? "" : R.Virtualizaciones.GetValueOrDefault(a.Virtualizacion, a.Virtualizacion);
             ws.Cell(row, 28).Value = a.HostId is { } h ? hosts.GetValueOrDefault(h, "") : "";
+            ws.Cell(row, 29).Value = a.InstaladoEnId is { } en ? contenedores.GetValueOrDefault(en, "") : "";
+            ws.Cell(row, 30).Value = a.Operador ?? "";
         }
         ws.SheetView.FreezeRows(1);
         ws.Columns().AdjustToContents(1, 1, 50);

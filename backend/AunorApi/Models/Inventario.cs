@@ -96,6 +96,8 @@ public class InvActivo
     public string? Dominio { get; set; }
     public string? Virtualizacion { get; set; }  // servidores: Fisico | VMware | HyperV
     public int? HostId { get; set; }             // servidor físico donde corre una máquina virtual
+    public int? InstaladoEnId { get; set; }      // equipo o punto que lo lleva: chip en router, router en poste
+    public string? Operador { get; set; }        // línea móvil: Entel, Claro…
     public int CreadoPorUsuarioId { get; set; }
     public DateTime CreadoEn { get; set; }
     public DateTime ModificadoEn { get; set; }

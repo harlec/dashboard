@@ -151,7 +151,7 @@ function fmtDur(min: number): string {
   return m > 0 ? `${h}h ${m}m` : `${h}h`
 }
 
-// ── Severidad del DAC (últimas 24h): criterio compartido con el Dashboard y la alerta
+// ── Severidad del DAC (última hora): criterio compartido con el Dashboard y la alerta
 // horaria (lib/dac.ts) — límite inferior del intervalo de Wilson del % de discrepancia.
 // Una vía alterna con 5 tránsitos y 1 discrepancia (20% a secas) no dice nada
 // estadísticamente y no alarma; una regular con 2000 tránsitos al 20% sí es señal real.
@@ -257,17 +257,17 @@ export function NocMuro() {
     return () => clearInterval(id)
   }, [])
 
-  // Vías/DAC — % discrepancias sobre tránsitos de las últimas 24h. Se pide aparte,
-  // cada 1h: es una ventana que se mueve hora a hora, no tiene sentido pedirla más
-  // seguido, y es una consulta más pesada (agrupa transitos vs disjus) que el resto.
+  // Vías/DAC — % discrepancias sobre tránsitos de la última hora. Se pide aparte,
+  // cada minuto (igual que el Dashboard): es una ventana móvil corta y una consulta
+  // más pesada (agrupa transitos vs disjus) que el resto.
   useEffect(() => {
-    const cargar = () => { api.discrepanciasVias('24h').then(setVias).catch(() => {}) }
+    const cargar = () => { api.discrepanciasVias('1h').then(setVias).catch(() => {}) }
     cargar()
-    const id = setInterval(cargar, 60 * 60_000)
+    const id = setInterval(cargar, 60_000)
     return () => clearInterval(id)
   }, [])
 
-  // Vías indexadas por "ESTACION|via" — % y tránsitos de las últimas 24h
+  // Vías indexadas por "ESTACION|via" — % y tránsitos de la última hora
   const viasPorVia = useMemo(() => {
     const m = new Map<string, ViaConteo>()
     for (const v of vias) m.set(`${v.estacion}|${v.via}`, v)
@@ -313,16 +313,16 @@ export function NocMuro() {
 
     // DAC — es un "equipo" más (tipo_equipo DAC, uno por vía, se activa/desactiva
     // desde Admin → Equipos igual que cualquier otro). No se pinguea (monitorear=0):
-    // su color sale del % de discrepancia sobre tránsitos de las últimas 24h, con
+    // su color sale del % de discrepancia sobre tránsitos de la última hora, con
     // un mínimo de tránsitos exigido (ver severidadDac) para no alarmar por vías
     // alternas de tráfico bajo.
     const dacFila: Chip[] = viasNum.map(via => {
       const eqDac = via.equipos.find(e => e.tipoNombre === 'DAC')
       if (!eqDac) return chipDe('na', via.numero, resaltarSoloFallas, `DAC vía ${via.numero} — no instalado`)
       const v = viasPorVia.get(`${clave}|${via.numero}`)
-      if (!v) return chipDe('na', via.numero, resaltarSoloFallas, `DAC vía ${via.numero} — sin tránsito en las últimas 24h`)
+      if (!v) return chipDe('na', via.numero, resaltarSoloFallas, `DAC vía ${via.numero} — sin tránsito en la última hora`)
       const txt = `${Math.round(v.pct)}%`
-      const title = `DAC vía ${via.numero} — ${v.pct.toFixed(1)}% discrepancia (${v.total}/${v.totalTransitos} tránsitos, 24h)`
+      const title = `DAC vía ${via.numero} — ${v.pct.toFixed(1)}% discrepancia (${v.total}/${v.totalTransitos} tránsitos, última hora)`
       return chipDe(severidadDac(v), txt, resaltarSoloFallas, title)
     })
     filas.push(dacFila)
@@ -382,7 +382,7 @@ export function NocMuro() {
     .map(v => ({
       severidad: v.severidad === 'down' ? 'critico' as const : 'degradado' as const,
       titulo: `DAC vía ${v.via} · ${v.estacion}`,
-      causa: `${v.pct.toFixed(1)}% de discrepancia (${v.total}/${v.totalTransitos} tránsitos, 24h)`,
+      causa: `${v.pct.toFixed(1)}% de discrepancia (${v.total}/${v.totalTransitos} tránsitos, última hora)`,
       duracion: '—', // sin timestamp de transición persistido — no se puede calcular antigüedad real
       key: `via-${v.estacion}-${v.via}`,
     }))

@@ -1,6 +1,6 @@
 import { PlusIcon } from '@heroicons/react/24/outline'
 import { useEffect, useState } from 'react'
-import { inventarioApi, type Activo, type ActivoInput, type Catalogos, type Filtros, type Host, type Persona } from '../../api/inventario'
+import { inventarioApi, type Activo, type ActivoInput, type Catalogos, type Equipo, type Filtros, type Host, type Instalado, type Persona } from '../../api/inventario'
 import { CargaMasiva } from './CargaMasiva'
 import { antiguedad, Campo, Combo, Fila, garantia, Modal, Paginas, Tabla } from './comun'
 
@@ -9,13 +9,14 @@ const POR_PAGINA = 20
 const SERVIDORES = [{ id: 'Fisico', texto: 'Físico' }, { id: 'VMware', texto: 'Virtual VMware' }, { id: 'HyperV', texto: 'Virtual Hyper-V' }]
 const SOLO_FISICO = ['marca', 'modelo', 'serie', 'codigoInventario', 'fechaCompra', 'garantiaFin', 'costo']
 const esVirtual = (v: string) => v === 'VMware' || v === 'HyperV'
+const OPERADORES = ['Bitel', 'Claro', 'Entel', 'Movistar']
 const COLUMNAS = '210px 1.4fr 1fr 1fr 1.1fr 130px 150px'
 
 export function Activos({ cat }: { cat: Catalogos }) {
   const [filtros, setFiltros] = useState<Filtros>({})
   const [q, setQ] = useState('')
   const [page, setPage] = useState(1)
-  const [data, setData] = useState<{ total: number; items: Activo[]; hosts: Record<number, string> } | null>(null)
+  const [data, setData] = useState<{ total: number; items: Activo[]; hosts: Record<number, string>; contenedores: Record<number, string> } | null>(null)
   const [personas, setPersonas] = useState<Persona[]>([])
   const [form, setForm] = useState<{ activo: Activo | null } | null>(null)
   const [cargando, setCargando] = useState(false)
@@ -37,8 +38,26 @@ export function Activos({ cat }: { cat: Catalogos }) {
     return () => { vigente = false }
   }, [filtros, page, version])
 
+  const filtrado = Object.values(filtros).some(v => v !== undefined && v !== '')
+
   const setF = (p: Partial<Filtros>) => { setFiltros(f => ({ ...f, ...p })); setPage(1) }
   const nombreEstado = (id: string) => cat.estados.find(e => e.id === id)?.nombre ?? id
+  // Categorías del tipo elegido (todas si no hay tipo)
+  const categoriasFiltro = cat.categorias.filter(c => (!filtros.tipo || c.tipo === filtros.tipo) && (c.activo || c.id === filtros.categoriaId))
+
+  // Describe lo que se está viendo, con los mismos filtros que la lista
+  const descripcion = (() => {
+    if (!data) return ''
+    if (!filtrado) return `Mostrando todo el inventario · ${data.total.toLocaleString('es-PE')} activos`
+    const clase = [cat.tipos.find(t => t.id === filtros.tipo)?.nombre, cat.categorias.find(c => c.id === filtros.categoriaId)?.nombre].filter(Boolean).join(' › ')
+    return [
+      `Mostrando ${data.total.toLocaleString('es-PE')} ${data.total === 1 ? 'activo' : 'activos'}${clase ? ` de ${clase}` : ''}`,
+      filtros.sedeId ? `en ${cat.sedes.find(s => s.id === filtros.sedeId)?.nombre ?? 'la sede elegida'}` : '',
+      filtros.estado ? `estado ${nombreEstado(filtros.estado)}` : '',
+      filtros.personaId ? `a cargo de ${personas.find(p => p.id === filtros.personaId)?.apellidos ?? 'la persona elegida'}` : '',
+      filtros.q ? `que contienen “${filtros.q}”` : '',
+    ].filter(Boolean).join(' · ')
+  })()
 
   const eliminar = async (id: number) => {
     try { await inventarioApi.eliminar(id); setBorrando(null); setVersion(v => v + 1) }
@@ -55,13 +74,22 @@ export function Activos({ cat }: { cat: Catalogos }) {
           <button className="bit-btn-sec" onClick={() => { setAviso(''); setCargando(true) }}>Carga masiva</button>
           <a className="bit-btn-sec" href={inventarioApi.exportarUrl(filtros)} download>Exportar a Excel</a>
         </div>
-        {aviso && <div role="status" className="bit-tag" style={{ fontSize: 15, padding: '6px 12px' }}>{aviso}</div>}
+        <div className="flex items-center gap-3" style={{ minWidth: 0 }}>
+          <div className="bit-card" style={{ padding: '6px 14px', minWidth: 110 }}>
+            <div className="bit-eyebrow">{filtrado ? 'Filtrados' : 'Activos'}</div>
+            <div style={{ fontSize: 22, fontWeight: 700, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums' }}>{data?.total.toLocaleString('es-PE') ?? '–'}</div>
+          </div>
+          <div className="bit-note" role="status" style={{ maxWidth: 520 }}>{descripcion}</div>
+        </div>
       </div>
+      {aviso && <div role="status" className="bit-tag mb-3" style={{ fontSize: 15, padding: '6px 12px', width: 'fit-content' }}>{aviso}</div>}
 
-      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr 1fr', gap: 10, marginBottom: 12 }}>
-        <Campo label="Buscar"><input type="search" className="bit-input w-full" placeholder="Código, nombre, serie, IP, línea…" value={q} onChange={e => setQ(e.target.value)} /></Campo>
-        <Campo label="Tipo"><Combo value={filtros.tipo ?? ''} onChange={v => setF({ tipo: String(v) })}
+      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr 1fr 1fr', gap: 10, marginBottom: 12 }}>
+        <Campo label="Buscar"><input type="search" className="bit-input w-full" placeholder="Código, nombre, serie, IP, línea, operador…" value={q} onChange={e => setQ(e.target.value)} /></Campo>
+        <Campo label="Tipo"><Combo value={filtros.tipo ?? ''} onChange={v => setF({ tipo: String(v), categoriaId: '' })}
           opciones={[{ id: '', texto: 'Todos' }, ...cat.tipos.map(t => ({ id: t.id, texto: t.nombre }))]} /></Campo>
+        <Campo label="Categoría"><Combo value={filtros.categoriaId ?? ''} onChange={v => setF({ categoriaId: v === '' ? '' : +v })}
+          opciones={[{ id: '', texto: 'Todas' }, ...categoriasFiltro.map(c => ({ id: c.id, texto: c.nombre }))]} /></Campo>
         <Campo label="Sede"><Combo value={filtros.sedeId ?? ''} onChange={v => setF({ sedeId: v === '' ? '' : +v })}
           opciones={[{ id: '', texto: 'Todas' }, ...cat.sedes.map(s => ({ id: s.id, texto: s.nombre }))]} /></Campo>
         <Campo label="Estado"><Combo value={filtros.estado ?? ''} onChange={v => setF({ estado: String(v) })}
@@ -76,7 +104,7 @@ export function Activos({ cat }: { cat: Catalogos }) {
         {data?.items.map(a => (
           <Fila key={a.id} columnas={COLUMNAS}>
             <div style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{a.codigo}</div>
-            <div style={{ overflowWrap: 'anywhere' }}>{a.nombre}<div className="bit-note">{[SERVIDORES.find(s => s.id === a.virtualizacion)?.texto, a.hostId ? `en ${data.hosts[a.hostId] ?? '—'}` : null, a.numeroLinea, a.planTarifario, a.marca, a.modelo, a.serie, a.dominio].filter(Boolean).join(' · ')}</div></div>
+            <div style={{ overflowWrap: 'anywhere' }}>{a.nombre}<div className="bit-note">{[SERVIDORES.find(s => s.id === a.virtualizacion)?.texto, a.hostId ? `en ${data.hosts[a.hostId] ?? '—'}` : null, a.instaladoEnId ? `instalado en ${data.contenedores[a.instaladoEnId] ?? '—'}` : null, a.numeroLinea, a.operador, a.planTarifario, a.marca, a.modelo, a.serie, a.dominio].filter(Boolean).join(' · ')}</div></div>
             <div>{a.categoria}<div className="bit-note">{cat.tipos.find(t => t.id === a.tipo)?.nombre ?? a.tipo}</div></div>
             <div>{a.sede}<div className="bit-note">{a.zona}</div></div>
             <div>{a.persona ?? <span className="bit-note">Sin responsable</span>}</div>
@@ -126,6 +154,7 @@ function FormActivo({ cat, personas, activo, onClose, onGuardado }: {
     costo: activo?.costo != null ? String(activo.costo) : '', moneda: activo?.moneda ?? 'USD',
     centroCosto: activo?.centroCosto ?? '', numeroLinea: activo?.numeroLinea ?? '', planTarifario: activo?.planTarifario ?? '',
     dominio: activo?.dominio ?? '', virtualizacion: activo?.virtualizacion ?? 'Fisico', hostId: activo?.hostId ?? 0,
+    instaladoEnId: activo?.instaladoEnId ?? 0, operador: activo?.operador ?? '',
   })
   const [codigo, setCodigo] = useState(activo?.codigo ?? '')
   const [manual, setManual] = useState(false)
@@ -147,6 +176,12 @@ function FormActivo({ cat, personas, activo, onClose, onGuardado }: {
   const ver = (id: string) => !!campos?.includes(id) && !(virtual && SOLO_FISICO.includes(id))
   const [hosts, setHosts] = useState<Host[]>([])
   useEffect(() => { inventarioApi.hosts().then(setHosts).catch(() => {}) }, [])
+  const [equipos, setEquipos] = useState<Equipo[]>([])
+  const [instalados, setInstalados] = useState<Instalado[]>([])
+  useEffect(() => { inventarioApi.equipos().then(setEquipos).catch(() => {}) }, [])
+  useEffect(() => { if (activo) inventarioApi.instalados(activo.id).then(setInstalados).catch(() => {}) }, [activo])
+  // Cada equipo seguido de lo que tiene dentro: router, y debajo su línea
+  const enArbol = (padre: number): Instalado[] => instalados.filter(i => i.instaladoEnId === padre).flatMap(i => [i, ...enArbol(i.id)])
   const telefonia = ver('numeroLinea') || ver('plan')
   const obligatorio = (id: string, label: string) => tipo === 'Hardware' && ver(id) ? `${label} *` : label
 
@@ -186,10 +221,11 @@ function FormActivo({ cat, personas, activo, onClose, onGuardado }: {
       garantiaFin: f.garantiaFin || null, costo: f.costo === '' ? null : +f.costo, moneda: f.moneda, notas: o(f.notas), correlativo: manual && correlativo ? +correlativo : null,
       centroCosto: o(f.centroCosto), numeroLinea: o(f.numeroLinea), planTarifario: o(f.planTarifario),
       dominio: o(f.dominio), virtualizacion: f.virtualizacion, hostId: virtual ? f.hostId || null : null,
+      instaladoEnId: f.instaladoEnId || null, operador: o(f.operador),
     }
     // Lo que la categoría oculta no se toca: conserva lo que el activo ya tenía
     const ocultos = Object.fromEntries(cat.campos.filter(c => !ver(c.id)).map(c => {
-      const k = ({ zona: 'zonaId', responsable: 'personaId', plan: 'planTarifario' } as Record<string, string>)[c.id] ?? c.id
+      const k = ({ zona: 'zonaId', instaladoEn: 'instaladoEnId', responsable: 'personaId', plan: 'planTarifario' } as Record<string, string>)[c.id] ?? c.id
       return [k, activo?.[k as keyof Activo] ?? (k === 'criticidad' ? f.criticidad : null)]
     }))
     if ('virtualizacion' in ocultos) ocultos.hostId = activo?.hostId ?? null
@@ -251,6 +287,8 @@ function FormActivo({ cat, personas, activo, onClose, onGuardado }: {
           <input className="bit-input w-full" maxLength={150} value={f.nombre} onChange={e => set({ nombre: e.target.value })}
             placeholder={categorias.find(c => c.id === f.categoriaId)?.nombre ?? 'Si se deja vacío, se usa el de la categoría'} />
         </Campo>
+        {ver('instaladoEn') && <Campo label="Instalado en"><Combo value={f.instaladoEnId} onChange={v => set({ instaladoEnId: +v })}
+          opciones={[{ id: 0, texto: 'Sin indicar' }, ...equipos.filter(e => e.id !== activo?.id).map(e => ({ id: e.id, texto: `${e.nombre} · ${e.codigo}` }))]} /></Campo>}
         {ver('responsable') && <Campo label="Responsable"><Combo value={f.personaId} onChange={v => set({ personaId: +v })}
           opciones={[{ id: 0, texto: 'Sin responsable' }, ...personas.filter(p => p.activo || p.id === activo?.personaId).map(p => ({ id: p.id, texto: `${p.apellidos} ${p.nombres}`.trim() }))]} /></Campo>}
         <Campo label="Estado"><Combo value={f.estado} onChange={v => set({ estado: String(v) })}
@@ -261,6 +299,8 @@ function FormActivo({ cat, personas, activo, onClose, onGuardado }: {
         {virtual && <Campo label="Host físico"><Combo value={f.hostId} onChange={v => set({ hostId: +v })}
           opciones={[{ id: 0, texto: 'Sin indicar' }, ...hosts.filter(h => h.id !== activo?.id).map(h => ({ id: h.id, texto: [h.codigo, h.hostname ?? h.nombre].join(' · ') }))]} /></Campo>}
         {ver('numeroLinea') && <Campo label="N.º de línea">{txt('numeroLinea', 20)}</Campo>}
+        {ver('operador') && <Campo label="Operador"><Combo value={f.operador} onChange={v => set({ operador: String(v) })}
+          opciones={opciones(OPERADORES, f.operador, 'Sin indicar')} /></Campo>}
         {ver('plan') && <Campo label="Plan tarifario">{txt('planTarifario')}</Campo>}
         {ver('centroCosto') && <Campo label="Centro de costo">{txt('centroCosto', 50)}</Campo>}
         {ver('marca') && <Campo label="Marca"><Combo value={f.marca} onChange={v => set({ marca: String(v), ...(v !== f.marca ? { modelo: '' } : {}) })}
@@ -292,6 +332,17 @@ function FormActivo({ cat, personas, activo, onClose, onGuardado }: {
         )}
         <Campo label="Notas" ancho><textarea rows={2} maxLength={1000} className="bit-field sigma-input" value={f.notas} onChange={e => set({ notas: e.target.value })} /></Campo>
       </div>
+
+      {activo && instalados.length > 0 && (
+        <div style={{ marginTop: 12 }}>
+          <div className="bit-label">Instalado aquí</div>
+          {enArbol(activo.id).map(i => (
+            <div key={i.id} style={{ padding: '4px 0', paddingLeft: (i.nivel - 1) * 20, color: 'var(--tx)' }}>
+              {i.nombre} <span className="bit-note">{[i.categoria, i.codigo, i.numeroLinea, i.operador].filter(Boolean).join(' · ')}</span>
+            </div>
+          ))}
+        </div>
+      )}
     </Modal>
   )
 }

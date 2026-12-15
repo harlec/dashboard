@@ -21,12 +21,15 @@ export interface ActivoInput {
   codigoInventario: string | null; fechaCompra: string | null; garantiaFin: string | null; costo: number | null; moneda: string; notas: string | null
   centroCosto: string | null; numeroLinea: string | null; planTarifario: string | null
   dominio: string | null; virtualizacion: string | null; hostId: number | null
+  instaladoEnId: number | null; operador: string | null
   correlativo?: number | null
 }
 export interface Activo extends Omit<ActivoInput, 'correlativo'> {
   id: number; codigo: string; categoria: string; tipo: string; sede: string; zona: string | null; persona: string | null
 }
 export interface Host { id: number; codigo: string; nombre: string; hostname: string | null }
+export interface Equipo { id: number; codigo: string; nombre: string }
+export interface Instalado extends Equipo { categoria: string; numeroLinea: string | null; operador: string | null; nivel: number; instaladoEnId: number }
 export interface Persona {
   esGrupo: boolean; integrantes: string | null
   id: number; apellidos: string; nombres: string; codigoSap: string | null; area: string | null; puesto: string | null
@@ -38,7 +41,7 @@ export interface Resumen {
   total: number; retirados: number; criticos: number; sinResponsable: number; garantiaVencida: number; garantiaPorVencer: number
   porSede: Conteo[]; porTipo: Conteo[]; porCategoria: Conteo[]; porEstado: Conteo[]
 }
-export interface Filtros { q?: string; tipo?: string; sedeId?: number | ''; categoriaId?: number | ''; estado?: string; personaId?: number | '' }
+export interface Filtros { q?: string; tipo?: string; sedeId?: number | ''; categoriaId?: number | ''; estado?: string; personaId?: number | ''; operador?: string }
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, { credentials: 'include', headers: { 'Content-Type': 'application/json' }, ...init })
@@ -60,7 +63,7 @@ export const inventarioApi = {
   catalogos: () => req<Catalogos>('/catalogos'),
   resumen: () => req<Resumen>('/resumen'),
   siguienteCodigo: (categoriaId: number) => req<{ codigo: string; correlativo: number }>(`/siguiente-codigo?${qs({ categoriaId })}`),
-  activos: (f: Filtros & { page: number; pageSize: number }) => req<{ total: number; page: number; pageSize: number; items: Activo[]; hosts: Record<number, string> }>(`/activos?${qs(f)}`),
+  activos: (f: Filtros & { page: number; pageSize: number }) => req<{ total: number; page: number; pageSize: number; items: Activo[]; hosts: Record<number, string>; contenedores: Record<number, string> }>(`/activos?${qs(f)}`),
   crear: (a: ActivoInput) => req<{ id: number; codigo: string }>('/activos', cuerpo('POST', a)),
   editar: (id: number, a: ActivoInput) => req<{ id: number }>(`/activos/${id}`, cuerpo('PUT', a)),
   eliminar: (id: number) => req<void>(`/activos/${id}`, { method: 'DELETE' }),
@@ -77,6 +80,8 @@ export const inventarioApi = {
     return r
   },
   hosts: () => req<Host[]>('/hosts'),
+  equipos: () => req<Equipo[]>('/equipos'),
+  instalados: (id: number) => req<Instalado[]>(`/activos/${id}/instalados`),
   personas: () => req<Persona[]>('/personas'),
   guardarPersona: (id: number | null, p: PersonaInput) =>
     req<{ id: number }>(id == null ? '/personas' : `/personas/${id}`, cuerpo(id == null ? 'POST' : 'PUT', p)),

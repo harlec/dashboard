@@ -19,8 +19,8 @@ public partial class InventarioController
     // Campo = id de InventarioReglas.Campos; null = la columna va en todas las plantillas
     static readonly (string Titulo, string? Campo)[] ColumnasCarga =
     [
-        ("Categoría", null), ("Sede", null), ("Tipo de servidor", "virtualizacion"), ("Host físico", "virtualizacion"), ("Zona / vía", "zona"), ("Nombre", null), ("Responsable", "responsable"),
-        ("Estado", null), ("Criticidad", "criticidad"), ("N.º de línea", "numeroLinea"), ("Plan tarifario", "plan"),
+        ("Categoría", null), ("Sede", null), ("Tipo de servidor", "virtualizacion"), ("Host físico", "virtualizacion"), ("Zona / vía", "zona"), ("Instalado en", "instaladoEn"), ("Nombre", null), ("Responsable", "responsable"),
+        ("Estado", null), ("Criticidad", "criticidad"), ("N.º de línea", "numeroLinea"), ("Operador", "operador"), ("Plan tarifario", "plan"),
         ("Centro de costo", "centroCosto"), ("Marca", "marca"), ("Modelo", "modelo"), ("Número de serie", "serie"),
         ("Hostname", "hostname"), ("Dominio", "dominio"), ("Dirección IP", "ip"), ("MAC", "mac"), ("Código de inventario", "codigoInventario"),
         ("Fecha de compra", "fechaCompra"), ("Fin de garantía", "garantiaFin"), ("Costo", "costo"), ("Moneda", "costo"),
@@ -115,6 +115,7 @@ public partial class InventarioController
             "Fechas en formato día/mes/año. Costo sin símbolo de moneda; en telefonía, sin IGV.",
             "N.º correlativo: solo si el equipo ya tiene número. Vacío: el sistema asigna el siguiente.",
             "El responsable debe estar registrado en Inventario → Personas.",
+            "Instalado en: código o nombre de un equipo ya registrado (carga primero los postes y puentes, luego los equipos y al final las líneas).",
             "Máquinas virtuales: en Host físico pon el código o hostname del servidor ya registrado (carga primero los físicos).",
             $"Máximo {MaxFilasCarga} filas. Si una fila tiene un error, no se registra ninguna.",
         ];
@@ -187,6 +188,7 @@ public partial class InventarioController
         var codigos = (await db.InvActivos.AsNoTracking().Select(x => x.Codigo).ToListAsync()).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var fisicos = await db.InvActivos.AsNoTracking().Where(x => !x.Eliminado && x.Virtualizacion == "Fisico").ToListAsync();
+        var equipos = await db.InvActivos.AsNoTracking().Where(x => !x.Eliminado && x.NumeroLinea == null).Select(x => new { x.Id, x.Codigo, x.Nombre }).ToListAsync();
         var errores = new List<string>();
         var nuevos = new List<(InvActivo Activo, string Prefijo, int? Correlativo, int Fila)>();
         var series = new Dictionary<(string, string), int>();
@@ -248,6 +250,14 @@ public partial class InventarioController
                 else hostId = hs[0].Id;
             }
             var criticidad = Opcion("Criticidad", R.Criticidades);
+            int? instaladoEn = null;
+            if (T("Instalado en") is { } textoEquipo)
+            {
+                var k = Clave(textoEquipo);
+                var es = equipos.Where(e => Clave(e.Codigo) == k || Clave(e.Nombre) == k).ToList();
+                if (es.Count == 1) instaladoEn = es[0].Id;
+                else Error(es.Count == 0 ? $"“{textoEquipo}” no está registrado" : $"hay varios equipos llamados “{textoEquipo}”; usa el código");
+            }
 
             if (!Fecha(Celda("Fecha de compra"), out var compra)) Error("la fecha de compra no es válida (día/mes/año)");
             if (!Fecha(Celda("Fin de garantía"), out var garantia)) Error("el fin de garantía no es válido (día/mes/año)");
@@ -266,7 +276,7 @@ public partial class InventarioController
             var r = new InvActivoRequest(T("Nombre"), cat.Id, sede!.Id, zonaId, personaId, estado, criticidad,
                 T("Marca"), T("Modelo"), T("Número de serie"), T("Hostname"), T("Dirección IP"), T("MAC"), T("Código de inventario"),
                 compra, garantia, T("Notas"), correlativo, costo, moneda, T("Centro de costo"), T("N.º de línea"), T("Plan tarifario"),
-                T("Dominio"), virtualizacion, hostId);
+                T("Dominio"), virtualizacion, hostId, instaladoEn, T("Operador"));
 
             // Las mismas reglas que al registrar uno por uno, más los repetidos dentro del archivo
             if (await Validar(r) is { } invalido) { Error(invalido); continue; }

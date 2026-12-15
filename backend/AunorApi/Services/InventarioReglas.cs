@@ -37,8 +37,8 @@ public static partial class InventarioReglas
     // Campos que cada categoría puede mostrar u ocultar. Categoría, sede, nombre, estado y notas salen siempre.
     public static readonly IReadOnlyDictionary<string, string> Campos = new Dictionary<string, string>
     {
-        ["virtualizacion"] = "Tipo de servidor (físico o virtual)", ["zona"] = "Zona / vía", ["responsable"] = "Responsable", ["criticidad"] = "Criticidad",
-        ["numeroLinea"] = "N.º de línea", ["plan"] = "Plan tarifario", ["centroCosto"] = "Centro de costo",
+        ["virtualizacion"] = "Tipo de servidor (físico o virtual)", ["zona"] = "Zona / vía", ["instaladoEn"] = "Instalado en", ["responsable"] = "Responsable", ["criticidad"] = "Criticidad",
+        ["numeroLinea"] = "N.º de línea", ["operador"] = "Operador", ["plan"] = "Plan tarifario", ["centroCosto"] = "Centro de costo",
         ["marca"] = "Marca", ["modelo"] = "Modelo", ["serie"] = "Número de serie", ["hostname"] = "Hostname",
         ["dominio"] = "Dominio", ["ip"] = "Dirección IP", ["mac"] = "MAC", ["codigoInventario"] = "Código de inventario",
         ["fechaCompra"] = "Fecha de compra", ["garantiaFin"] = "Fin de garantía", ["costo"] = "Costo",
@@ -60,13 +60,13 @@ public static partial class InventarioReglas
     // Lo que muestra una categoría sin configurar. Debe coincidir con "porDefecto" de Ajustes.tsx
     public static string[] CamposPorDefecto(string tipo, string categoria) => Campos.Keys.Where(k => k switch
     {
-        "numeroLinea" or "plan" or "centroCosto" => false,
+        "numeroLinea" or "operador" or "plan" or "centroCosto" => false,
         "dominio" => tipo is "Hardware" or "Network",
         "virtualizacion" => tipo == "Hardware" && categoria == "SRV",
         _ => true,
     }).ToArray();
 
-    public const string CamposLineaMovil = "responsable,numeroLinea,plan,centroCosto,costo";
+    public const string CamposLineaMovil = "instaladoEn,responsable,numeroLinea,operador,plan,centroCosto,costo";
 
     public static string[] CamposDe(InvCategoria c) =>
         c.Campos is null ? CamposPorDefecto(c.Tipo, c.Codigo) : c.Campos.Split(',', StringSplitOptions.RemoveEmptyEntries);

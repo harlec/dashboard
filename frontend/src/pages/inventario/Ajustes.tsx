@@ -19,7 +19,7 @@ const POR_PAGINA = 15
 const SIN_FILTROS = { q: '', grupo: '', estado: '' }
 
 // Debe coincidir con InventarioReglas.CamposPorDefecto (para una categoría nueva)
-const NO_POR_DEFECTO = ['numeroLinea', 'plan', 'centroCosto', 'virtualizacion']
+const NO_POR_DEFECTO = ['numeroLinea', 'operador', 'plan', 'centroCosto', 'virtualizacion']
 
 export function Ajustes({ cat, onCambio }: { cat: Catalogos; onCambio: () => Promise<unknown> }) {
   const { user } = useAuth()
