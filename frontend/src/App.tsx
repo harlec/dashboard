@@ -34,6 +34,7 @@ import { OcrDashboard }       from './pages/OcrDashboard'
 import { Bitacora }           from './pages/Bitacora'
 import { Inventario }         from './pages/Inventario'
 import { PostesSos }          from './pages/PostesSos'
+import { ComunicacionesCampo } from './pages/ComunicacionesCampo'
 
 function AppLayout() {
   useFontScale()
@@ -96,6 +97,7 @@ export default function App() {
         <Route path="/transitos"       element={muro(<Transitos />)} />
         <Route path="/ocr"             element={muro(<OcrDashboard />)} />
         <Route path="/postes-sos"      element={muro(<PostesSos />)} />
+        <Route path="/comunicaciones-campo" element={muro(<ComunicacionesCampo />)} />
         <Route path="/bitacora"        element={soloTi(<Bitacora />)} />
         <Route path="/inventario/:seccion?" element={soloTi(<Inventario />)} />
         <Route path="/*" element={

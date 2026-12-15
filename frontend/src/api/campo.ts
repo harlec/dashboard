@@ -1,0 +1,24 @@
+// Comunicaciones de campo (/api/campo): postes SOS, sus cámaras, postes de monitoreo y puentes
+export interface InstaladoCampo { id: number; codigo: string; nombre: string; marca: string | null; linea: string | null; operador: string | null }
+export interface InventarioPunto { id: number; codigo: string; nombre: string; zona: string | null; modulo: InstaladoCampo | null; router: InstaladoCampo | null }
+interface Base { numero: number | null; etiqueta: string; inventario: InventarioPunto | null }
+export type EstadoSos = 'ACTIVO' | 'ACTIVO_SIN_SMS' | 'SIN_COMUNICACION' | 'NO_CONFIRMADO' | 'VERIFICANDO' | 'VIVO_SIN_SMS'
+export interface SosCampo extends Base {
+  estado: EstadoSos; probable: boolean; minSinSms: number | null; senal: number | null; bateria: number | null
+  llamadaOk: boolean | null; llamadaDuracionSeg: number | null
+}
+export interface CamaraCampo extends Base { estado: 'operativo' | 'caido' | 'sin_datos'; minSinCorreo: number | null }
+export interface PuntoCampo extends Base { estado: 'sin_monitoreo'; puente?: string | null }
+export interface ComunicacionesCampo {
+  ahora: string
+  sos: SosCampo[]; camaras: CamaraCampo[]; ultimoCorreoCamaras: string | null
+  monitoreo: PuntoCampo[]; puentes: PuntoCampo[]
+  fuentes: { sos: string; camaras: string; monitoreo: string | null; puentes: string | null }
+}
+
+export async function comunicacionesCampo(): Promise<ComunicacionesCampo> {
+  const res = await fetch('/api/campo/comunicaciones', { credentials: 'include' })
+  if (res.status === 401) { window.location.href = '/login'; throw new Error('Unauthorized') }
+  if (!res.ok) throw new Error(`Error ${res.status}`)
+  return res.json()
+}
