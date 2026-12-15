@@ -1,7 +1,7 @@
 import { ChevronLeftIcon, ChevronRightIcon, EllipsisHorizontalIcon, PlusIcon } from '@heroicons/react/24/outline'
 import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { inventarioApi, type Activo, type ActivoInput, type AtributoDef, type Catalogos, type Clase, type Detalle, type Equipo, type Filtros, type Host, type Instalado, type Persona } from '../../api/inventario'
+import { Link, useSearchParams } from 'react-router-dom'
+import { inventarioApi, type Activo, type ActivoInput, type AtributoDef, type Catalogos, type Clase, type Detalle, type Equipo, type Filtros, type Host, type Instalado, type Monitoreo, type Persona } from '../../api/inventario'
 import { CargaMasiva } from './CargaMasiva'
 import { antiguedad, Campo, Combo, garantia, Modal } from './comun'
 
@@ -307,7 +307,7 @@ function DetalleCI({ d, onIr, onEditar }: { d: Detalle; onIr: (id: number, codig
   ]
   return (
     <div className="flex flex-col" style={{ gap: 12 }}>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: `repeat(${d.monitoreo ? 4 : 3}, minmax(0, 1fr))`, gap: 12 }}>
         <div className="inv-card">
           <div className="inv-card-titulo">Atributos{d.clase ? ` · ${d.clase}` : ''}</div>
           {d.atributos.length === 0 && <div className="bit-note">Sin atributos registrados</div>}
@@ -331,11 +331,40 @@ function DetalleCI({ d, onIr, onEditar }: { d: Detalle; onIr: (id: number, codig
           <div className="inv-card-titulo">Ciclo de vida</div>
           {ciclo.map(([k, v]) => <div key={k} className="inv-par"><span>{k}</span><span>{v || '—'}</span></div>)}
         </div>
+        {d.monitoreo && <TarjetaMonitoreo m={d.monitoreo} />}
       </div>
       {d.notas && <div className="bit-note"><b>Notas:</b> {d.notas}</div>}
       <div className="flex flex-wrap gap-2">
         <button className="bit-btn-sec" onClick={onEditar}>Editar</button>
       </div>
+    </div>
+  )
+}
+
+// Mismos colores que la pantalla Postes SOS: verde operativo, ámbar dudoso, rojo sin comunicación
+const TONO_POSTE: Record<string, string> = {
+  ACTIVO: '--c-ok', ACTIVO_SIN_SMS: '--c-info', NO_CONFIRMADO: '--c-warn', VERIFICANDO: '--c-warn', SIN_COMUNICACION: '--c-danger',
+}
+const hace = (min: number | null | undefined) => min == null ? '' : min < 60 ? `hace ${min} min` : min < 2880 ? `hace ${Math.round(min / 60)} h` : `hace ${Math.round(min / 1440)} días`
+const fechaHora = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleString('es-PE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : null
+
+function TarjetaMonitoreo({ m }: { m: Monitoreo }) {
+  const tono = m.estado && m.activo ? TONO_POSTE[m.estado] : undefined
+  return (
+    <div className="inv-card">
+      <div className="inv-card-titulo">Monitoreo{m.poste != null ? ` · Poste SOS ${m.poste}` : ''}</div>
+      {m.poste != null && <>
+        <div className="inv-par"><span>Estado</span>
+          <span style={{ fontWeight: 600, color: tono ? `oklch(var(${tono}))` : 'var(--tx-muted)' }}>{m.estadoTexto}</span></div>
+        <div className="inv-par"><span>Último SMS</span><span>{m.ultimoSms ? `${fechaHora(m.ultimoSms)} · ${hace(m.minSinSms)}` : 'Nunca'}</span></div>
+        <div className="inv-par"><span>Señal</span><span>{m.senal ?? '—'}</span></div>
+        <div className="inv-par"><span>Batería</span><span>{m.bateria != null ? `${m.bateria} V` : '—'}{m.batMin != null && m.batMax != null ? ` (${m.batMin}–${m.batMax})` : ''}</span></div>
+        <div className="inv-par"><span>Última llamada</span>
+          <span>{m.llamadaFecha ? `${fechaHora(m.llamadaFecha)} · ${m.llamadaOk ? 'contestó' : 'sin respuesta'}` : '—'}</span></div>
+        <div className="inv-par"><span>Teléfono</span><span className="inv-mono" style={{ fontSize: '.85rem' }}>{m.telefonoPoste ?? '—'}</span></div>
+      </>}
+      {m.aviso && <div style={{ fontSize: '.85rem', color: 'oklch(var(--c-warn))' }}>{m.aviso}</div>}
+      <Link to="/postes-sos" className="inv-link" style={{ fontSize: '.85rem' }}>Ver en Postes SOS</Link>
     </div>
   )
 }

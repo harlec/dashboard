@@ -31,7 +31,7 @@ public record InvCatalogoRequest(string? Codigo, string? Nombre, string? Tipo, i
 [ApiController]
 [Route("api/inventario")]
 [Authorize(Roles = "admin,ti")]
-public partial class InventarioController(AppDbContext db, AuditService audit) : ControllerBase
+public partial class InventarioController(AppDbContext db, AuditService audit, IConfiguration config) : ControllerBase
 {
     int UsuarioId => int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : 0;
 

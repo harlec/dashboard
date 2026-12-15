@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { inventarioApi, type Catalogos } from '../../api/inventario'
 import { useAuth } from '../../hooks/useAuth'
 import { Campo, Combo, Fila, Modal, Paginas, Tabla } from './comun'
+import { Conciliacion } from './Conciliacion'
 
 type Seccion = 'sedes' | 'zonas' | 'categorias' | 'areas' | 'modelos' | 'alertas' | 'conciliacion'
 type Edicion = { id: number | null; codigo: string; nombre: string; tipo: string; sedeId: number; activo: boolean; campos: string[]; claseId: number }
@@ -104,7 +105,7 @@ export function Ajustes({ cat, onCambio }: { cat: Catalogos; onCambio: () => Pro
         {PESTANAS.map(p => <button key={p.id} role="tab" className="bit-chip" aria-pressed={sec === p.id} onClick={() => cambiarSeccion(p.id)}>{p.label}</button>)}
       </div>
 
-      {!catalogo ? (
+      {sec === 'conciliacion' ? <Conciliacion /> : !catalogo ? (
         <div className="py-10 text-center">
           <div style={{ fontSize: 18, fontWeight: 600, color: 'var(--tx)' }}>Sección en preparación</div>
           <div className="bit-note">{sec === 'alertas' ? 'Avisos de garantías, licencias y contratos por vencer.' : 'Comparación entre lo registrado y lo encontrado en cada sede.'}</div>

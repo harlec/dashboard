@@ -126,6 +126,7 @@ public partial class InventarioController
                 incidenciasAbiertas = (int?)null,   // sin vínculo con Incidencias todavía
             },
             a.Notas,
+            monitoreo = await Monitoreo(a),
         });
     }
 

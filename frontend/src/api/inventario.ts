@@ -20,6 +20,20 @@ export interface Detalle {
     adquisicion: string | null; garantiaHasta: string | null; alta: string | null
     ultimoCambio: { texto: string; fecha: string | null; usuario: string | null }; incidenciasAbiertas: number | null
   }
+  monitoreo: Monitoreo | null
+}
+// Datos en vivo del módulo Postes SOS para un poste, su módulo CAPE o el chip del módulo
+export interface Monitoreo {
+  poste: number | null; aviso: string | null; activo?: boolean
+  estado?: 'ACTIVO' | 'ACTIVO_SIN_SMS' | 'SIN_COMUNICACION' | 'NO_CONFIRMADO' | 'VERIFICANDO'; estadoTexto?: string
+  ultimoSms?: string | null; minSinSms?: number | null; senal?: number | null; bateria?: number | null; batMin?: number | null; batMax?: number | null
+  llamadaFecha?: string | null; llamadaOk?: boolean | null; llamadaDuracionSeg?: number | null
+  telefonoPoste?: string | null; telefonoInventario?: string | null
+}
+export interface FilaConciliacion {
+  poste: number | null; telefono: string | null
+  estado: 'ok' | 'sin_telefono' | 'sin_modulo' | 'no_registrado' | 'otro_equipo' | 'sin_monitoreo'; mensaje: string
+  linea: { id: number; codigo: string; nombre: string } | null; modulo: { id: number; codigo: string; nombre: string } | null
 }
 export interface Catalogos {
   sedes: Sede[]; zonas: Zona[]; categorias: Categoria[]; areas: Area[]; modelos: Modelo[]; clases: Clase[]
@@ -89,6 +103,7 @@ export const inventarioApi = {
   retirar: (id: number) => req<{ id: number; codigo: string }>(`/activos/${id}/retirar`, { method: 'POST' }),
   conteos: (f: Filtros) => req<{ total: number; porClase: { claseId: number | null; total: number }[] }>(`/activos/conteos?${qs({ ...f, claseId: undefined })}`),
   detalle: (id: number) => req<Detalle>(`/activos/${id}/detalle`),
+  conciliacionPostesSos: () => req<{ postesActivos: number; coinciden: number; filas: FilaConciliacion[] }>('/conciliacion/postes-sos'),
   exportarUrl: (f: Filtros) => `${BASE}/exportar?${qs(f)}`,
   plantillaUrl: (categoriaId: number | null) => `${BASE}/plantilla?${qs({ categoriaId })}`,
   // No usa req: el cuerpo es un archivo y los errores traen la lista de filas
