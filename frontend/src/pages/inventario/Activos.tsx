@@ -214,7 +214,7 @@ export function Activos({ cat }: { cat: Catalogos }) {
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '2.2fr 1fr 1fr 1fr 1fr 1fr', gap: 10, padding: 16, borderBottom: '1px solid var(--line)' }}>
-        <Campo label="Buscar"><input type="search" className="bit-input w-full" placeholder="Código, nombre, serie, IP, línea, custodio, zona… (palabras combinadas; "frase exacta")"
+        <Campo label="Buscar"><input type="search" className="bit-input w-full" placeholder={'Código, nombre, serie, IP, línea, custodio, zona… (palabras combinadas; "frase exacta")'}
           value={q} onChange={e => setQ(e.target.value)} /></Campo>
         <Campo label="Categoría"><Combo value={filtros.categoriaId ?? ''} onChange={v => setP({ categoria: v })}
           opciones={[{ id: '', texto: 'Todas' }, ...categoriasFiltro.map(c => ({ id: c.id, texto: c.nombre }))]} /></Campo>
