@@ -99,7 +99,7 @@ public partial class InventarioController(AppDbContext db, AuditService audit) :
                 || (x.InstaladoEnId != null && coinciden.Contains(x.InstaladoEnId.Value))
                 || (x.InstaladoEnId != null && db.InvActivos.Any(h => h.Id == x.InstaladoEnId && h.InstaladoEnId != null && coinciden.Contains(h.InstaladoEnId.Value)))
                 || (x.Serie != null && x.Serie.Contains(t)) || (x.Hostname != null && x.Hostname.Contains(t))
-                || (x.Ip != null && x.Ip.Contains(t)) || (x.NumeroLinea != null && x.NumeroLinea.Contains(t)) || (x.Operador != null && x.Operador.Contains(t)) || (x.CodigoInventario != null && x.CodigoInventario.Contains(t)));
+                || (x.Ip != null && x.Ip.Contains(t)) || (x.NumeroLinea != null && x.NumeroLinea.Contains(t)) || (x.Operador != null && x.Operador.Contains(t)) || (x.ZonaTexto != null && x.ZonaTexto.Contains(t)) || (x.CodigoInventario != null && x.CodigoInventario.Contains(t)));
         }
         return r;
     }
@@ -110,7 +110,7 @@ public partial class InventarioController(AppDbContext db, AuditService audit) :
     static object Proyectar(InvActivo x) => new
     {
         x.Id, x.Codigo, x.Nombre, x.CategoriaId, categoria = x.Categoria.Nombre, tipo = x.Categoria.Tipo,
-        x.SedeId, sede = x.Sede.Nombre, x.ZonaId, zona = x.Zona?.Nombre,
+        x.SedeId, sede = x.Sede.Nombre, x.ZonaId, zona = x.Zona?.Nombre, x.ZonaTexto, x.PosibleDuplicado, x.CustodioArea,
         x.PersonaId, persona = x.Persona is null ? null : $"{x.Persona.Apellidos} {x.Persona.Nombres}".Trim(),
         x.Estado, x.Criticidad, x.Marca, x.Modelo, x.Serie, x.Hostname, x.Ip, x.Mac, x.CodigoInventario,
         x.FechaCompra, x.GarantiaFin, x.Costo, x.Moneda, x.Notas, x.CentroCosto, x.NumeroLinea, x.PlanTarifario,
@@ -131,7 +131,7 @@ public partial class InventarioController(AppDbContext db, AuditService audit) :
         var cont = await db.InvActivos.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Nombre, x.Codigo, x.InstaladoEnId }).ToListAsync();
         // el punto (poste o puente) donde está el equipo, para que la línea diga también dónde queda
         var padresIds = cont.Where(x => x.InstaladoEnId != null).Select(x => x.InstaladoEnId!.Value).Distinct().ToList();
-        var padres = await db.InvActivos.AsNoTracking().Where(x => padresIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Nombre);
+        var padres = await db.InvActivos.AsNoTracking().Where(x => padresIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.ZonaTexto == null ? x.Nombre : $"{x.Nombre} · {x.ZonaTexto}");
         return cont.ToDictionary(x => x.Id, x => x.InstaladoEnId != null && padres.TryGetValue(x.InstaladoEnId.Value, out var punto)
             ? $"{x.Nombre} ({x.Codigo}) › {punto}" : $"{x.Nombre} ({x.Codigo})");
     }
@@ -140,7 +140,7 @@ public partial class InventarioController(AppDbContext db, AuditService audit) :
     [HttpGet("equipos")]
     public async Task<IActionResult> Equipos() => Ok(await db.InvActivos.AsNoTracking()
         .Where(x => !x.Eliminado && x.NumeroLinea == null).OrderBy(x => x.Nombre)
-        .Select(x => new { x.Id, x.Codigo, x.Nombre }).ToListAsync());
+        .Select(x => new { x.Id, x.Codigo, Nombre = x.ZonaTexto == null ? x.Nombre : x.Nombre + " · " + x.ZonaTexto }).ToListAsync());
 
     // Todo lo que cuelga de un equipo, por niveles: poste → router → línea
     [HttpGet("activos/{id:int}/instalados")]
@@ -357,12 +357,12 @@ public partial class InventarioController(AppDbContext db, AuditService audit) :
         static object[] Conteo(IEnumerable<string> claves) =>
             claves.GroupBy(k => k).OrderByDescending(g => g.Count()).ThenBy(g => g.Key)
                   .Select(g => (object)new { nombre = g.Key, total = g.Count() }).ToArray();
-        var vigentes = filas.Where(x => x.Estado != "Retired").ToList();
+        var vigentes = filas.Where(x => x.Estado != R.Retirado).ToList();
         return Ok(new
         {
             total = vigentes.Count,
             retirados = filas.Count - vigentes.Count,
-            criticos = vigentes.Count(x => x.Criticidad == "Critical"),
+            criticos = vigentes.Count(x => x.Criticidad == "Alta"),
             sinResponsable = vigentes.Count(x => x.PersonaId == null),
             garantiaVencida = vigentes.Count(x => x.GarantiaFin < hoy),
             garantiaPorVencer = vigentes.Count(x => x.GarantiaFin >= hoy && x.GarantiaFin <= hoy.AddDays(90)),
@@ -395,7 +395,7 @@ public partial class InventarioController(AppDbContext db, AuditService audit) :
         for (var i = 0; i < filas.Count; i++)
         {
             var a = filas[i]; var row = i + 2;
-            string?[] textos = [a.Codigo, a.Nombre, R.NombreTipo.GetValueOrDefault(a.Categoria.Tipo, a.Categoria.Tipo), a.Categoria.Nombre, a.Sede.Nombre, a.Zona?.Nombre,
+            string?[] textos = [a.Codigo, a.Nombre, R.NombreTipo.GetValueOrDefault(a.Categoria.Tipo, a.Categoria.Tipo), a.Categoria.Nombre, a.Sede.Nombre, string.Join(" · ", new[] { a.Zona?.Nombre, a.ZonaTexto }.Where(z => z != null)),
                 a.Persona is null ? null : $"{a.Persona.Apellidos} {a.Persona.Nombres}".Trim(),
                 R.Estados.GetValueOrDefault(a.Estado, a.Estado), R.Criticidades.GetValueOrDefault(a.Criticidad, a.Criticidad),
                 a.Marca, a.Modelo, a.Serie, a.Hostname, a.Ip, a.Mac, a.CodigoInventario];

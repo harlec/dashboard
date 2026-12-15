@@ -28,6 +28,7 @@ public class InvCategoria
     public string Codigo { get; set; } = "";   // componente CATEGORÍA
     public string Nombre { get; set; } = "";
     public string? Campos { get; set; }        // campos que muestra su formulario, separados por coma; null = los de siempre
+    public int? ClaseId { get; set; }          // clase CMDB (Cómputo, Red, Telecom…): pestañas y columnas de la lista
     public bool Activo { get; set; } = true;
 }
 
@@ -76,8 +77,8 @@ public class InvActivo
     public int SedeId { get; set; }
     public int? ZonaId { get; set; }
     public int? PersonaId { get; set; }
-    public string Estado { get; set; } = "Active";        // Active | Inactive | Under Maintenance | Retired
-    public string Criticidad { get; set; } = "Medium";    // Critical | High | Medium | Low
+    public string Estado { get; set; } = "En uso";        // En uso | En stock | En reparación | Retirado
+    public string Criticidad { get; set; } = "Media";     // Alta | Media | Baja
     public string? Marca { get; set; }
     public string? Modelo { get; set; }
     public string? Serie { get; set; }
@@ -98,6 +99,10 @@ public class InvActivo
     public int? HostId { get; set; }             // servidor físico donde corre una máquina virtual
     public int? InstaladoEnId { get; set; }      // equipo o punto que lo lleva: chip en router, router en poste
     public string? Operador { get; set; }        // línea móvil: Entel, Claro…
+    public string? ZonaTexto { get; set; }       // ubicación libre: "km 530+350 · Centro del óvalo", "Vía 3 · S-N"
+    public string? Atributos { get; set; }       // JSON con los atributos de la clase que no tienen columna propia
+    public bool PosibleDuplicado { get; set; }   // mismo número de línea o serie que otro, o marcado REPETIDO
+    public string? CustodioArea { get; set; }    // custodio cuando es un área y no una persona
     public int CreadoPorUsuarioId { get; set; }
     public DateTime CreadoEn { get; set; }
     public DateTime ModificadoEn { get; set; }
@@ -107,4 +112,47 @@ public class InvActivo
     public InvSede Sede { get; set; } = null!;
     public InvZona? Zona { get; set; }
     public InvPersona? Persona { get; set; }
+}
+
+// ── CMDB (sqlserver/migration_inventario_cmdb.sql) ──
+
+// Clase de CI: agrupa categorías con los mismos atributos. AtributosDef es un JSON:
+// [{ clave, etiqueta, tipo: texto|numero|fecha|lista|bool, origen: col|json|rel, en_lista: 1-4, orden, obligatorio, opciones }]
+public class InvClase
+{
+    public int Id { get; set; }
+    public string Clave { get; set; } = "";
+    public string Nombre { get; set; } = "";
+    public int Orden { get; set; }
+    public string AtributosDef { get; set; } = "[]";
+    public bool Activo { get; set; } = true;
+}
+
+public class InvRelacionTipo
+{
+    public int Id { get; set; }
+    public string Clave { get; set; } = "";     // instalado_en | corre_en | depende_de | conecta_a | licencia_asignada
+    public string Directo { get; set; } = "";   // "Instalado en"
+    public string Inverso { get; set; } = "";   // "Tiene instalado"
+}
+
+public class InvRelacion
+{
+    public int Id { get; set; }
+    public int OrigenId { get; set; }
+    public int? DestinoId { get; set; }          // null si el destino aún no es un CI
+    public string? DestinoTexto { get; set; }
+    public int TipoId { get; set; }
+    public DateTime CreadoEn { get; set; }
+    public InvRelacionTipo Tipo { get; set; } = null!;
+}
+
+public class InvHistorial
+{
+    public long Id { get; set; }
+    public int ActivoId { get; set; }
+    public string Usuario { get; set; } = "";
+    public string Accion { get; set; } = "";     // alta | edicion | cambio_estado | reasignacion | retiro
+    public string? Detalle { get; set; }         // JSON {campo: [antes, después]}
+    public DateTime Fecha { get; set; }
 }

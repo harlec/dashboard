@@ -106,7 +106,7 @@ export function Activos({ cat }: { cat: Catalogos }) {
             <div style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{a.codigo}</div>
             <div style={{ overflowWrap: 'anywhere' }}>{a.nombre}<div className="bit-note">{[SERVIDORES.find(s => s.id === a.virtualizacion)?.texto, a.hostId ? `en ${data.hosts[a.hostId] ?? '—'}` : null, a.instaladoEnId ? `instalado en ${data.contenedores[a.instaladoEnId] ?? '—'}` : null, a.numeroLinea, a.operador, a.planTarifario, a.marca, a.modelo, a.serie, a.dominio].filter(Boolean).join(' · ')}</div></div>
             <div>{a.categoria}<div className="bit-note">{cat.tipos.find(t => t.id === a.tipo)?.nombre ?? a.tipo}</div></div>
-            <div>{a.sede}<div className="bit-note">{a.zona}</div></div>
+            <div>{a.sede}<div className="bit-note">{[a.zona, a.zonaTexto].filter(Boolean).join(' · ')}</div></div>
             <div>{a.persona ?? <span className="bit-note">Sin responsable</span>}</div>
             <div>{nombreEstado(a.estado)}
               {a.fechaCompra && <div className="bit-note">{antiguedad(a.fechaCompra)}</div>}
@@ -147,7 +147,7 @@ function FormActivo({ cat, personas, activo, onClose, onGuardado }: {
   const [f, setF] = useState({
     nombre: activo?.nombre ?? '', categoriaId: activo?.categoriaId ?? 0, sedeId: activo?.sedeId ?? 0,
     zonaId: activo?.zonaId ?? 0, personaId: activo?.personaId ?? 0,
-    estado: activo?.estado ?? 'Active', criticidad: activo?.criticidad ?? 'Medium',
+    estado: activo?.estado ?? 'En uso', criticidad: activo?.criticidad ?? 'Media',
     marca: activo?.marca ?? '', modelo: activo?.modelo ?? '', serie: activo?.serie ?? '', hostname: activo?.hostname ?? '',
     ip: activo?.ip ?? '', mac: activo?.mac ?? '', codigoInventario: activo?.codigoInventario ?? '',
     fechaCompra: activo?.fechaCompra?.slice(0, 10) ?? '', garantiaFin: activo?.garantiaFin?.slice(0, 10) ?? '', notas: activo?.notas ?? '',

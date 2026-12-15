@@ -1,0 +1,89 @@
+Changed database context to 'red'.
+=== 1. Resumen ===
+Concepto|Cantidad
+--------|--------
+Activos vigentes|579
+Activos eliminados (no se tocan)|1
+Nombres separados en nombre + zona|247
+En alcance sin separador " · " (no se separan)|0
+Prefijo REPETIDO quitado|2
+Marcados posible duplicado (total)|4
+Zona heredada del punto|143
+Relaciones instalado_en|286
+Relaciones corre_en|0
+=== 2. Estado y criticidad: antes -> despues ===
+Que|Antes|Despues|N
+---|-----|-------|-
+Criticidad|Medium|Media|576
+Criticidad|Critical|Alta|4
+Estado|Active|En uso|560
+Estado|Retired|Retirado|20
+=== 3. Activos por clase ===
+Clase|Activos
+-----|-------
+Telecom|327
+Campo y energía|143
+Red|109
+=== 4. Categorias SIN clase (solo salen en "Todos"; asignarlas en Ajustes o aqui) ===
+Tipo|Codigo|Nombre|Activos
+----|------|------|-------
+=== 5. No se pudo separar (en alcance, sin " · " en el nombre) ===
+Codigo|Nombre
+------|------
+=== 6. Posibles duplicados ===
+Codigo|Nombre|NumeroLinea|Serie|Motivo
+------|------|-----------|-----|------
+SRV-LM-181|Chip módulo SOS 33|926820719|NULL|numero de linea repetido
+SRV-LM-326|Chip router CAM-PT-CH-02|926820719|NULL|numero de linea repetido
+SRV-LM-240|Chip router MON 29|934118029|NULL|numero de linea repetido
+SRV-LM-327|Chip router MON 30|934118029|NULL|numero de linea repetido
+=== 7. Muestra de nombres separados (antes -> nombre | zona) ===
+Codigo|Antes|Nombre|Zona
+------|-----|------|----
+HW-PMON-001|MON 01 · km 207+400 · S-N|MON 01|km 207+400 · S-N
+HW-PMON-002|MON 02 · km 207+500 · Centro del ovalo|MON 02|km 207+500 · Centro del ovalo
+HW-PMON-003|MON 03 · km 207+600 · N-S|MON 03|km 207+600 · N-S
+HW-PMON-004|MON 04 · km 209+300 · S-N|MON 04|km 209+300 · S-N
+HW-PMON-005|MON 05 · km 209+500 · Centro del ovalo|MON 05|km 209+500 · Centro del ovalo
+HW-PMON-006|MON 06 · km 210+000 · N-S|MON 06|km 210+000 · N-S
+HW-PMON-007|MON 07 · km 212+900 · S-N|MON 07|km 212+900 · S-N
+HW-PMON-008|MON 08 · km 213+000 · N-S|MON 08|km 213+000 · N-S
+HW-PMON-009|MON 09 · km 230+000 · S-N|MON 09|km 230+000 · S-N
+HW-PMON-010|MON 10 · km 240+000 · S-N|MON 10|km 240+000 · S-N
+HW-PMON-011|MON 11 · km 250+000 · S-N|MON 11|km 250+000 · S-N
+HW-PMON-012|MON 12 · km 270+000 · S-N|MON 12|km 270+000 · S-N
+HW-PMON-013|MON 13 · km 280+000 · S-N|MON 13|km 280+000 · S-N
+HW-PMON-014|MON 14 · km 330+000 · S-N|MON 14|km 330+000 · S-N
+HW-PMON-015|MON 15 · km 340+000 · S-N|MON 15|km 340+000 · S-N
+HW-PMON-016|MON 16 · km 390+000 · N-S|MON 16|km 390+000 · N-S
+HW-PMON-017|MON 17 · km 395+500 · Centro del ovalo|MON 17|km 395+500 · Centro del ovalo
+HW-PMON-018|MON 18 · km 395+600 · N-S|MON 18|km 395+600 · N-S
+HW-PMON-019|MON 19 · km 407+800 · S-N|MON 19|km 407+800 · S-N
+HW-PMON-020|MON 20 · km 408+100 · Centro del ovalo|MON 20|km 408+100 · Centro del ovalo
+HW-PMON-021|MON 21 · km 408+300 · N-S|MON 21|km 408+300 · N-S
+HW-PMON-022|MON 22 · km 409+500 · S-N|MON 22|km 409+500 · S-N
+HW-PMON-023|MON 23 · km 409+000 · Centro del ovalo|MON 23|km 409+000 · Centro del ovalo
+HW-PMON-024|MON 24 · km 409+600 · N-S|MON 24|km 409+600 · N-S
+HW-PMON-025|MON 25 · km 460+100 · S-N|MON 25|km 460+100 · S-N
+HW-PMON-026|MON 26 · km 470+000 · N-S|MON 26|km 470+000 · N-S
+HW-PMON-027|MON 27 · km 480+100 · S-N|MON 27|km 480+100 · S-N
+HW-PMON-028|MON 28 · km 486+250 · Centro del ovalo|MON 28|km 486+250 · Centro del ovalo
+HW-PMON-029|MON 29 · km 486+260 · S-N|MON 29|km 486+260 · S-N
+HW-PMON-030|MON 30 · km 491+000 · S-N|MON 30|km 491+000 · S-N
+HW-PMON-031|MON 31 · km 530+300 · S-N|MON 31|km 530+300 · S-N
+HW-PMON-032|MON 32 · km 530+350 · Centro del ovalo|MON 32|km 530+350 · Centro del ovalo
+HW-PMON-033|MON 33 · km 530+400 · N-S|MON 33|km 530+400 · N-S
+HW-PMON-034|MON 34 · km 550+000 · S-N|MON 34|km 550+000 · S-N
+HW-PSOS-001|SOS 01 · km 206+700 · S/N-S|SOS 01|km 206+700 · S/N-S
+HW-PSOS-002|SOS 02 · km 214+800 · S/N-S|SOS 02|km 214+800 · S/N-S
+HW-PSOS-003|SOS 03 · km 225+500 · N/S-N|SOS 03|km 225+500 · N/S-N
+HW-PSOS-004|SOS 04 · km 235+000 · N/S-N|SOS 04|km 235+000 · N/S-N
+HW-PSOS-005|SOS 05 · km 245+000 · N/S-N|SOS 05|km 245+000 · N/S-N
+HW-PSOS-006|SOS 06 · km 254+000 · S/N-S|SOS 06|km 254+000 · S/N-S
+=== 8. Activos en alcance cuyo padre (InstaladoEnId) esta eliminado o no existe ===
+Codigo|Nombre
+------|------
+>>> PRUEBA (dry-run): se deshizo todo. Para ejecutar de verdad, poner 1 en #cfg.
+rc=0
+== verificacion tras prueba (debe ser NULL NULL y >0 Active):
+NULL NULL 560

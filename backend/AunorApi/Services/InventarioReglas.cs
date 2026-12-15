@@ -11,6 +11,7 @@ namespace AunorApi.Services;
 public static partial class InventarioReglas
 {
     public const string SinZona = "NNN";
+    public const string Retirado = "Retirado";
     public const int MaxCorrelativo = 99999;
 
     public static readonly IReadOnlyDictionary<string, string> PrefijoTipo = new Dictionary<string, string>
@@ -18,7 +19,7 @@ public static partial class InventarioReglas
         ["Hardware"] = "HW", ["Network"] = "NET", ["Service"] = "SRV", ["License"] = "LIC", ["Power"] = "PWR",
     };
 
-    // El valor guardado es el del CMDB (inglés); esto es solo lo que ve el usuario
+    // El valor guardado de tipo es el del CMDB (inglés); esto es solo lo que ve el usuario
     public static readonly IReadOnlyDictionary<string, string> NombreTipo = new Dictionary<string, string>
     {
         ["Hardware"] = "Equipos", ["Network"] = "Redes", ["Service"] = "Servicios", ["License"] = "Licencias", ["Power"] = "Energía",
@@ -26,12 +27,12 @@ public static partial class InventarioReglas
 
     public static readonly IReadOnlyDictionary<string, string> Estados = new Dictionary<string, string>
     {
-        ["Active"] = "Activo", ["Inactive"] = "Inactivo", ["Under Maintenance"] = "En mantenimiento", ["Retired"] = "Retirado",
+        ["En uso"] = "En uso", ["En stock"] = "En stock", ["En reparación"] = "En reparación", [Retirado] = "Retirado",
     };
 
     public static readonly IReadOnlyDictionary<string, string> Criticidades = new Dictionary<string, string>
     {
-        ["Critical"] = "Crítico", ["High"] = "Alto", ["Medium"] = "Medio", ["Low"] = "Bajo",
+        ["Alta"] = "Alta", ["Media"] = "Media", ["Baja"] = "Baja",
     };
 
     // Campos que cada categoría puede mostrar u ocultar. Categoría, sede, nombre, estado y notas salen siempre.

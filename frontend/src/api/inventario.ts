@@ -25,7 +25,7 @@ export interface ActivoInput {
   correlativo?: number | null
 }
 export interface Activo extends Omit<ActivoInput, 'correlativo'> {
-  id: number; codigo: string; categoria: string; tipo: string; sede: string; zona: string | null; persona: string | null
+  id: number; codigo: string; categoria: string; tipo: string; sede: string; zona: string | null; zonaTexto: string | null; posibleDuplicado: boolean; custodioArea: string | null; persona: string | null
 }
 export interface Host { id: number; codigo: string; nombre: string; hostname: string | null }
 export interface Equipo { id: number; codigo: string; nombre: string }
