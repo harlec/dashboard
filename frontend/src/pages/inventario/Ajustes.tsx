@@ -5,7 +5,7 @@ import { useAuth } from '../../hooks/useAuth'
 import { Campo, Combo, Fila, Modal, Paginas, Tabla } from './comun'
 
 type Seccion = 'sedes' | 'zonas' | 'categorias' | 'areas' | 'modelos' | 'alertas' | 'conciliacion'
-type Edicion = { id: number | null; codigo: string; nombre: string; tipo: string; sedeId: number; activo: boolean; campos: string[] }
+type Edicion = { id: number | null; codigo: string; nombre: string; tipo: string; sedeId: number; activo: boolean; campos: string[]; claseId: number }
 
 const PESTANAS: { id: Seccion; label: string }[] = [
   { id: 'sedes', label: 'Sedes' }, { id: 'zonas', label: 'Zonas / vías' }, { id: 'categorias', label: 'Categorías' }, { id: 'areas', label: 'Áreas' }, { id: 'modelos', label: 'Marcas y modelos' },
@@ -20,6 +20,8 @@ const SIN_FILTROS = { q: '', grupo: '', estado: '' }
 
 // Debe coincidir con InventarioReglas.CamposPorDefecto (para una categoría nueva)
 const NO_POR_DEFECTO = ['numeroLinea', 'operador', 'plan', 'centroCosto', 'virtualizacion']
+// Debe coincidir con InventarioReglas.ClasePorTipo: clase que se propone a una categoría nueva
+const CLASE_POR_TIPO: Record<string, string> = { Hardware: 'cmp', Network: 'red', Service: 'tel', License: 'sw', Power: 'cam' }
 
 export function Ajustes({ cat, onCambio }: { cat: Catalogos; onCambio: () => Promise<unknown> }) {
   const { user } = useAuth()
@@ -61,9 +63,11 @@ export function Ajustes({ cat, onCambio }: { cat: Catalogos; onCambio: () => Pro
   const cambiarSeccion = (id: Seccion) => { setSec(id); setFiltro(SIN_FILTROS); setPage(1); setAviso('') }
 
   const porDefecto = cat.campos.map(c => c.id).filter(id => !NO_POR_DEFECTO.includes(id))
-  const abrir = (e: Omit<Edicion, 'campos'>) => {
+  const claseDeTipo = (tipo: string) => cat.clases.find(c => c.clave === CLASE_POR_TIPO[tipo])?.id ?? 0
+  const abrir = (e: Omit<Edicion, 'campos' | 'claseId'>) => {
     setErr('')
-    setEdit({ ...e, campos: cat.categorias.find(c => c.id === e.id)?.campos ?? porDefecto })
+    const existente = cat.categorias.find(c => c.id === e.id)
+    setEdit({ ...e, campos: existente?.campos ?? porDefecto, claseId: existente ? existente.claseId ?? 0 : claseDeTipo(e.tipo) })
   }
   const set = (p: Partial<Edicion>) => { setEdit(e => e && { ...e, ...p }); setErr('') }
 
@@ -88,6 +92,7 @@ export function Ajustes({ cat, onCambio }: { cat: Catalogos; onCambio: () => Pro
         codigo: edit.codigo, nombre: edit.nombre, activo: edit.activo, marca: esModelos ? edit.tipo : null,
         campos: catalogo === 'categorias' ? edit.campos : null,
         tipo: catalogo === 'categorias' ? edit.tipo : null, sedeId: catalogo === 'zonas' ? edit.sedeId : null,
+        claseId: catalogo === 'categorias' ? edit.claseId : null,
       })
       await onCambio(); setEdit(null)
     } catch (e) { setErr((e as Error).message) } finally { setGuardando(false) }
@@ -169,8 +174,12 @@ export function Ajustes({ cat, onCambio }: { cat: Catalogos; onCambio: () => Pro
                 opciones={cat.sedes.map(s => ({ id: s.id, texto: s.nombre }))} /></Campo>
             )}
             {catalogo === 'categorias' && (
-              <Campo label="Tipo" ancho><Combo value={edit.tipo} onChange={v => set({ tipo: String(v) })}
-                opciones={cat.tipos.map(t => ({ id: t.id, texto: `${t.nombre} (${t.prefijo})` }))} /></Campo>
+              <>
+                <Campo label="Tipo"><Combo value={edit.tipo} onChange={v => set({ tipo: String(v), ...(edit.id == null ? { claseId: claseDeTipo(String(v)) } : {}) })}
+                  opciones={cat.tipos.map(t => ({ id: t.id, texto: `${t.nombre} (${t.prefijo})` }))} /></Campo>
+                <Campo label="Clase (pestaña del inventario)"><Combo value={edit.claseId} onChange={v => set({ claseId: +v })}
+                  opciones={[{ id: 0, texto: 'Sin clase (solo en “Todos”)' }, ...cat.clases.map(c => ({ id: c.id, texto: c.nombre }))]} /></Campo>
+              </>
             )}
           </div>
           {catalogo === 'categorias' && (

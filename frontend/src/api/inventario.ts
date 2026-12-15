@@ -5,9 +5,24 @@ export interface Sede { id: number; codigo: string; nombre: string; activo: bool
 export interface Zona { id: number; sedeId: number; codigo: string; nombre: string; activo: boolean }
 export interface Modelo { id: number; marca: string; nombre: string; activo: boolean }
 export interface Area { id: number; nombre: string; activo: boolean }
-export interface Categoria { id: number; tipo: string; codigo: string; nombre: string; activo: boolean; campos: string[] }
+export interface Categoria { id: number; tipo: string; codigo: string; nombre: string; activo: boolean; claseId: number | null; campos: string[] }
+// Atributo de una clase CMDB. origen: col = columna propia del activo, json = dentro de "atributos", rel = sale de una relación
+export interface AtributoDef {
+  clave: string; etiqueta: string; tipo: 'texto' | 'numero' | 'fecha' | 'lista' | 'bool'; origen: 'col' | 'json' | 'rel'
+  en_lista?: number; orden?: number; obligatorio?: boolean; opciones?: string[]
+}
+export interface Clase { id: number; clave: string; nombre: string; atributos: AtributoDef[] }
+export interface Detalle {
+  id: number; codigo: string; clase: string | null; notas: string | null
+  atributos: { clave: string; etiqueta: string; valor: string | null }[]
+  relaciones: { etiqueta: string; id: number | null; codigo: string | null; nombre: string; texto: string | null }[]
+  ciclo: {
+    adquisicion: string | null; garantiaHasta: string | null; alta: string | null
+    ultimoCambio: { texto: string; fecha: string | null; usuario: string | null }; incidenciasAbiertas: number | null
+  }
+}
 export interface Catalogos {
-  sedes: Sede[]; zonas: Zona[]; categorias: Categoria[]; areas: Area[]; modelos: Modelo[]
+  sedes: Sede[]; zonas: Zona[]; categorias: Categoria[]; areas: Area[]; modelos: Modelo[]; clases: Clase[]
   tipos: { id: string; prefijo: string; nombre: string }[]
   campos: { id: string; nombre: string }[]
   dominios: string[]
@@ -25,7 +40,7 @@ export interface ActivoInput {
   correlativo?: number | null
 }
 export interface Activo extends Omit<ActivoInput, 'correlativo'> {
-  id: number; codigo: string; categoria: string; tipo: string; sede: string; zona: string | null; zonaTexto: string | null; posibleDuplicado: boolean; custodioArea: string | null; persona: string | null
+  id: number; codigo: string; categoria: string; tipo: string; claseId: number | null; atributos: string | null; sede: string; zona: string | null; zonaTexto: string | null; posibleDuplicado: boolean; custodioArea: string | null; persona: string | null
 }
 export interface Host { id: number; codigo: string; nombre: string; hostname: string | null }
 export interface Equipo { id: number; codigo: string; nombre: string }
@@ -41,7 +56,11 @@ export interface Resumen {
   total: number; retirados: number; criticos: number; sinResponsable: number; garantiaVencida: number; garantiaPorVencer: number
   porSede: Conteo[]; porTipo: Conteo[]; porCategoria: Conteo[]; porEstado: Conteo[]
 }
-export interface Filtros { q?: string; tipo?: string; sedeId?: number | ''; categoriaId?: number | ''; estado?: string; personaId?: number | ''; operador?: string }
+// estado: '' = vigentes (sin retirados), 'todos' = con retirados. personaId 0 = sin custodio.
+export interface Filtros {
+  q?: string; tipo?: string; claseId?: number | ''; sedeId?: number | ''; categoriaId?: number | ''; estado?: string
+  criticidad?: string; personaId?: number | ''; operador?: string
+}
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, { credentials: 'include', headers: { 'Content-Type': 'application/json' }, ...init })
@@ -67,6 +86,9 @@ export const inventarioApi = {
   crear: (a: ActivoInput) => req<{ id: number; codigo: string }>('/activos', cuerpo('POST', a)),
   editar: (id: number, a: ActivoInput) => req<{ id: number }>(`/activos/${id}`, cuerpo('PUT', a)),
   eliminar: (id: number) => req<void>(`/activos/${id}`, { method: 'DELETE' }),
+  retirar: (id: number) => req<{ id: number; codigo: string }>(`/activos/${id}/retirar`, { method: 'POST' }),
+  conteos: (f: Filtros) => req<{ total: number; porClase: { claseId: number | null; total: number }[] }>(`/activos/conteos?${qs({ ...f, claseId: undefined })}`),
+  detalle: (id: number) => req<Detalle>(`/activos/${id}/detalle`),
   exportarUrl: (f: Filtros) => `${BASE}/exportar?${qs(f)}`,
   plantillaUrl: (categoriaId: number | null) => `${BASE}/plantilla?${qs({ categoriaId })}`,
   // No usa req: el cuerpo es un archivo y los errores traen la lista de filas

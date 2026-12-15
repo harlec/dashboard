@@ -12,7 +12,7 @@ import { Dashboard, Reportes } from './inventario/Resumen'
 
 const ITEMS = [
   { id: 'dashboard', label: 'Dashboard',  Icon: ChartPieIcon,   texto: 'resumen de los activos registrados' },
-  { id: 'activos',   label: 'Inventario', Icon: ArchiveBoxIcon, texto: 'alta de activos con código automático por tipo, sede y zona' },
+  { id: 'activos',   label: 'Inventario', Icon: ArchiveBoxIcon, texto: 'elementos de configuración (CI) con código automático por clase, sede y zona' },
   { id: 'personas',  label: 'Personas',   Icon: UsersIcon,      texto: 'a quién se asigna cada activo' },
   { id: 'reportes',  label: 'Reportes',   Icon: ChartBarIcon,   texto: 'exportación y totales' },
   { id: 'ajustes',   label: 'Ajustes',    Icon: Cog6ToothIcon,  texto: 'sedes, zonas, categorías y demás' },

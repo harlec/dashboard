@@ -1,8 +1,9 @@
-import { PlusIcon } from '@heroicons/react/24/outline'
+import { ChevronLeftIcon, ChevronRightIcon, EllipsisHorizontalIcon, PlusIcon } from '@heroicons/react/24/outline'
 import { useEffect, useState } from 'react'
-import { inventarioApi, type Activo, type ActivoInput, type Catalogos, type Equipo, type Filtros, type Host, type Instalado, type Persona } from '../../api/inventario'
+import { useSearchParams } from 'react-router-dom'
+import { inventarioApi, type Activo, type ActivoInput, type AtributoDef, type Catalogos, type Clase, type Detalle, type Equipo, type Filtros, type Host, type Instalado, type Persona } from '../../api/inventario'
 import { CargaMasiva } from './CargaMasiva'
-import { antiguedad, Campo, Combo, Fila, garantia, Modal, Paginas, Tabla } from './comun'
+import { antiguedad, Campo, Combo, garantia, Modal } from './comun'
 
 const POR_PAGINA = 20
 // Deben coincidir con InventarioReglas (Virtualizaciones y SoloFisico)
@@ -10,133 +11,332 @@ const SERVIDORES = [{ id: 'Fisico', texto: 'Físico' }, { id: 'VMware', texto: '
 const SOLO_FISICO = ['marca', 'modelo', 'serie', 'codigoInventario', 'fechaCompra', 'garantiaFin', 'costo']
 const esVirtual = (v: string) => v === 'VMware' || v === 'HyperV'
 const OPERADORES = ['Bitel', 'Claro', 'Entel', 'Movistar']
-const COLUMNAS = '210px 1.4fr 1fr 1fr 1.1fr 130px 150px'
+// [›] · Código · Elemento · Ubicación · Custodio · Estado · Criticidad · [⋯]
+const COLUMNAS = '36px 128px minmax(0,2.4fr) minmax(0,1.3fr) minmax(0,1.1fr) 136px 80px 40px'
+const ENCABEZADOS = ['', 'Código', 'Elemento', 'Ubicación', 'Custodio', 'Estado', 'Criticidad', '']
+
+// Colores del tema (theme.css): estado con punto y criticidad en texto
+const ESTADO_TONO: Record<string, string> = { 'En uso': '--c-ok', 'En stock': '--c-info', 'En reparación': '--c-warn' }
+const CRITICIDAD_COLOR: Record<string, string> = { Alta: 'oklch(var(--c-danger))', Media: 'oklch(var(--c-warn))', Baja: 'var(--tx-muted)' }
+
+function EstadoBadge({ estado }: { estado: string }) {
+  const tono = ESTADO_TONO[estado]
+  return <span className="inv-estado" style={tono
+    ? { background: `oklch(var(${tono}) / 0.14)`, color: `oklch(var(${tono}))` }
+    : { background: 'rgb(var(--ov) / 0.07)', color: 'var(--tx-muted)' }}>{estado}</span>
+}
+
+const fechaCorta = (iso: string) => { const [a, m, d] = iso.slice(0, 10).split('-'); return `${d}/${m}/${a}` }
+
+// Valor de un atributo de la clase para un activo de la lista
+function valorAtributo(a: Activo, d: AtributoDef, contenedores: Record<number, string>): string | null {
+  if (d.origen === 'rel') return d.clave === 'instalado_en' && a.instaladoEnId ? (contenedores[a.instaladoEnId] ?? '').split(' › ')[0] || null : null
+  let v: unknown
+  if (d.origen === 'col') v = (a as unknown as Record<string, unknown>)[d.clave]
+  else { try { v = a.atributos ? (JSON.parse(a.atributos) as Record<string, unknown>)[d.clave] : null } catch { v = null } }
+  if (v == null || v === '') return null
+  if (d.tipo === 'fecha') return fechaCorta(String(v))
+  if (d.tipo === 'bool') return v === true || v === 'true' ? 'Sí' : 'No'
+  return String(v)
+}
+
+// Filtros y pestaña viven en la URL: se puede recargar o compartir la vista
+const CLAVES_URL = { clase: 'clase', q: 'q', categoria: 'categoria', sede: 'sede', estado: 'estado', criticidad: 'criticidad', custodio: 'custodio', pagina: 'pagina' }
 
 export function Activos({ cat }: { cat: Catalogos }) {
-  const [filtros, setFiltros] = useState<Filtros>({})
-  const [q, setQ] = useState('')
-  const [page, setPage] = useState(1)
+  const [params, setParams] = useSearchParams()
+  const leer = (k: string) => params.get(k) ?? ''
+  const numero = (k: string): number | '' => (params.get(k) ?? '') === '' ? '' : +params.get(k)!
+  const clase: Clase | null = cat.clases.find(c => c.clave === leer(CLAVES_URL.clase)) ?? null
+  const filtros: Filtros = {
+    q: leer('q'), claseId: clase?.id ?? '', categoriaId: numero('categoria'), sedeId: numero('sede'), estado: leer('estado'),
+    criticidad: leer('criticidad'), personaId: numero('custodio'),
+  }
+  const page = Math.max(1, +leer('pagina') || 1)
+  const clave = JSON.stringify(filtros)
+
+  const setP = (cambios: Record<string, string | number>, volverAPrimera = true) => setParams(p => {
+    const n = new URLSearchParams(p)
+    for (const [k, v] of Object.entries(cambios)) if (v === '') n.delete(k); else n.set(k, String(v))
+    if (volverAPrimera) n.delete('pagina')
+    return n
+  }, { replace: true })
+
+  const [q, setQ] = useState(leer('q'))
   const [data, setData] = useState<{ total: number; items: Activo[]; hosts: Record<number, string>; contenedores: Record<number, string> } | null>(null)
+  const [conteos, setConteos] = useState<{ total: number; porClase: { claseId: number | null; total: number }[] } | null>(null)
   const [personas, setPersonas] = useState<Persona[]>([])
   const [form, setForm] = useState<{ activo: Activo | null } | null>(null)
   const [cargando, setCargando] = useState(false)
-  const [borrando, setBorrando] = useState<number | null>(null)
   const [version, setVersion] = useState(0)
   const [err, setErr] = useState('')
   const [aviso, setAviso] = useState('')
+  const [abiertos, setAbiertos] = useState<Set<number>>(new Set())
+  const [detalles, setDetalles] = useState<Record<number, Detalle | 'cargando' | 'error'>>({})
+  const [menu, setMenu] = useState<number | null>(null)
+  const [confirmar, setConfirmar] = useState<{ id: number; accion: 'retirar' | 'quitar' } | null>(null)
 
   useEffect(() => { inventarioApi.personas().then(setPersonas).catch(() => {}) }, [])
+  // El buscador escribe en la URL con una pausa
   useEffect(() => {
-    const t = setTimeout(() => { setFiltros(f => ({ ...f, q })); setPage(1) }, 350)
+    if (q === leer('q')) return
+    const t = setTimeout(() => setP({ q: q.trim() }), 350)
     return () => clearTimeout(t)
-  }, [q])
+  }, [q]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let vigente = true
     inventarioApi.activos({ ...filtros, page, pageSize: POR_PAGINA })
       .then(d => { if (vigente) { setData(d); setErr('') } })
       .catch(e => { if (vigente) setErr(e.message) })
     return () => { vigente = false }
-  }, [filtros, page, version])
+  }, [clave, page, version]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Conteos de las pestañas: mismos filtros, sin la clase
+  useEffect(() => {
+    let vigente = true
+    inventarioApi.conteos(filtros).then(c => { if (vigente) setConteos(c) }).catch(() => {})
+    return () => { vigente = false }
+  }, [JSON.stringify({ ...filtros, claseId: '' }), version]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Tras guardar, el detalle abierto se vuelve a pedir
+  useEffect(() => { setDetalles({}); abiertos.forEach(id => cargarDetalle(id)) }, [version]) // eslint-disable-line react-hooks/exhaustive-deps
+  // El menú ⋯ se cierra al hacer clic fuera
+  useEffect(() => {
+    if (menu == null) return
+    const cerrar = () => setMenu(null)
+    document.addEventListener('mousedown', cerrar)
+    return () => document.removeEventListener('mousedown', cerrar)
+  }, [menu])
 
-  const filtrado = Object.values(filtros).some(v => v !== undefined && v !== '')
-
-  const setF = (p: Partial<Filtros>) => { setFiltros(f => ({ ...f, ...p })); setPage(1) }
-  const nombreEstado = (id: string) => cat.estados.find(e => e.id === id)?.nombre ?? id
-  // Categorías del tipo elegido (todas si no hay tipo)
-  const categoriasFiltro = cat.categorias.filter(c => (!filtros.tipo || c.tipo === filtros.tipo) && (c.activo || c.id === filtros.categoriaId))
-
-  // Describe lo que se está viendo, con los mismos filtros que la lista
-  const descripcion = (() => {
-    if (!data) return ''
-    if (!filtrado) return `Mostrando todo el inventario · ${data.total.toLocaleString('es-PE')} activos`
-    const clase = [cat.tipos.find(t => t.id === filtros.tipo)?.nombre, cat.categorias.find(c => c.id === filtros.categoriaId)?.nombre].filter(Boolean).join(' › ')
-    return [
-      `Mostrando ${data.total.toLocaleString('es-PE')} ${data.total === 1 ? 'activo' : 'activos'}${clase ? ` de ${clase}` : ''}`,
-      filtros.sedeId ? `en ${cat.sedes.find(s => s.id === filtros.sedeId)?.nombre ?? 'la sede elegida'}` : '',
-      filtros.estado ? `estado ${nombreEstado(filtros.estado)}` : '',
-      filtros.personaId ? `a cargo de ${personas.find(p => p.id === filtros.personaId)?.apellidos ?? 'la persona elegida'}` : '',
-      filtros.q ? `que contienen “${filtros.q}”` : '',
-    ].filter(Boolean).join(' · ')
-  })()
-
-  const eliminar = async (id: number) => {
-    try { await inventarioApi.eliminar(id); setBorrando(null); setVersion(v => v + 1) }
-    catch (e) { setErr((e as Error).message) }
+  const cargarDetalle = (id: number) => {
+    setDetalles(d => ({ ...d, [id]: 'cargando' }))
+    inventarioApi.detalle(id).then(r => setDetalles(d => ({ ...d, [id]: r }))).catch(() => setDetalles(d => ({ ...d, [id]: 'error' })))
+  }
+  const alternar = (id: number) => setAbiertos(p => {
+    const n = new Set(p)
+    if (n.has(id)) n.delete(id)
+    else { n.add(id); if (!detalles[id] || detalles[id] === 'error') cargarDetalle(id) }
+    return n
+  })
+  const items = data?.items ?? []
+  const todosAbiertos = items.length > 0 && items.every(a => abiertos.has(a.id))
+  const expandirTodo = () => {
+    if (todosAbiertos) { setAbiertos(new Set()); return }
+    items.filter(a => !detalles[a.id]).forEach(a => cargarDetalle(a.id))
+    setAbiertos(new Set(items.map(a => a.id)))
+  }
+  // Ir a un CI relacionado: se abre aquí si está en la página; si no, se busca por su código
+  const irA = (id: number, codigo: string | null) => {
+    setAbiertos(p => new Set(p).add(id))
+    if (!detalles[id]) cargarDetalle(id)
+    if (items.some(a => a.id === id)) document.getElementById(`ci-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    else if (codigo) { setQ(codigo); setP({ q: codigo, clase: '', categoria: '', estado: 'todos' }) }
   }
 
+  const ejecutar = async () => {
+    if (!confirmar) return
+    const a = items.find(x => x.id === confirmar.id)
+    try {
+      if (confirmar.accion === 'retirar') await inventarioApi.retirar(confirmar.id)
+      else await inventarioApi.eliminar(confirmar.id)
+      setAviso(`${a?.codigo ?? 'El elemento'} ${confirmar.accion === 'retirar' ? 'quedó retirado (se conserva en el historial)' : 'se quitó del inventario'}`)
+      setConfirmar(null); setVersion(v => v + 1)
+    } catch (e) { setErr((e as Error).message); setConfirmar(null) }
+  }
+
+  const categoriasFiltro = cat.categorias.filter(c => (!clase || c.claseId === clase.id) && (c.activo || c.id === filtros.categoriaId))
+  const nombreEstado = (id: string) => cat.estados.find(e => e.id === id)?.nombre ?? id
+  const conteoDe = (claseId: number) => conteos?.porClase.find(p => p.claseId === claseId)?.total
+  const pestañas = [{ clave: '', nombre: 'Todos', n: conteos?.total }, ...cat.clases.map(c => ({ clave: c.clave, nombre: c.nombre, n: conteoDe(c.id) }))]
+
+  // Atributos 1-3 de la clase para la línea gris bajo el nombre
+  const resumen = (a: Activo) => {
+    const c = cat.clases.find(x => x.id === a.claseId)
+    const defs = (c?.atributos ?? []).filter(d => d.en_lista && d.en_lista <= 3).sort((x, y) => x.en_lista! - y.en_lista!)
+    const valores = defs.map(d => valorAtributo(a, d, data?.contenedores ?? {}))
+    return [a.categoria, ...valores].filter(Boolean).join(' · ')
+  }
+
+  const total = data?.total ?? 0
+  const paginas = Math.max(1, Math.ceil(total / POR_PAGINA))
+  const descripcion = [
+    clase?.nombre,
+    filtros.categoriaId ? cat.categorias.find(c => c.id === filtros.categoriaId)?.nombre : '',
+    filtros.sedeId ? `en ${cat.sedes.find(s => s.id === filtros.sedeId)?.nombre ?? 'la sede elegida'}` : '',
+    filtros.estado === 'todos' ? 'incluye retirados' : filtros.estado ? nombreEstado(filtros.estado) : '',
+    filtros.criticidad ? `criticidad ${filtros.criticidad.toLowerCase()}` : '',
+    filtros.personaId === 0 ? 'sin custodio' : filtros.personaId ? `a cargo de ${personas.find(p => p.id === filtros.personaId)?.apellidos ?? 'la persona elegida'}` : '',
+    filtros.q ? `que contienen “${filtros.q}”` : '',
+  ].filter(Boolean).join(' · ')
+
   return (
-    <section className="bit-card">
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-        <div className="flex gap-2">
-          <button className="sigma-btn rounded-xl py-2 px-5 font-bold" onClick={() => { setAviso(''); setForm({ activo: null }) }}>
-            <PlusIcon className="w-4 h-4 inline-block align-[-3px]" /> Agregar activo
-          </button>
+    <section className="bit-card" style={{ padding: 0, overflow: 'visible' }}>
+      <div className="flex flex-wrap items-center justify-between gap-2" style={{ padding: '14px 16px 0' }}>
+        <div role="status" className="bit-note">{aviso}</div>
+        <div className="flex flex-wrap gap-2">
           <button className="bit-btn-sec" onClick={() => { setAviso(''); setCargando(true) }}>Carga masiva</button>
           <a className="bit-btn-sec" href={inventarioApi.exportarUrl(filtros)} download>Exportar a Excel</a>
-        </div>
-        <div className="flex items-center gap-3" style={{ minWidth: 0 }}>
-          <div className="bit-card" style={{ padding: '6px 14px', minWidth: 110 }}>
-            <div className="bit-eyebrow">{filtrado ? 'Filtrados' : 'Activos'}</div>
-            <div style={{ fontSize: 22, fontWeight: 700, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums' }}>{data?.total.toLocaleString('es-PE') ?? '–'}</div>
-          </div>
-          <div className="bit-note" role="status" style={{ maxWidth: 520 }}>{descripcion}</div>
+          <button className="sigma-btn rounded-xl py-2 px-5 font-bold" onClick={() => { setAviso(''); setForm({ activo: null }) }}>
+            <PlusIcon className="w-4 h-4 inline-block align-[-3px]" /> Registrar CI
+          </button>
         </div>
       </div>
-      {aviso && <div role="status" className="bit-tag mb-3" style={{ fontSize: 15, padding: '6px 12px', width: 'fit-content' }}>{aviso}</div>}
 
-      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr 1fr 1fr', gap: 10, marginBottom: 12 }}>
-        <Campo label="Buscar"><input type="search" className="bit-input w-full" placeholder="Código, nombre, serie, IP, línea, operador…" value={q} onChange={e => setQ(e.target.value)} /></Campo>
-        <Campo label="Tipo"><Combo value={filtros.tipo ?? ''} onChange={v => setF({ tipo: String(v), categoriaId: '' })}
-          opciones={[{ id: '', texto: 'Todos' }, ...cat.tipos.map(t => ({ id: t.id, texto: t.nombre }))]} /></Campo>
-        <Campo label="Categoría"><Combo value={filtros.categoriaId ?? ''} onChange={v => setF({ categoriaId: v === '' ? '' : +v })}
+      <div role="tablist" aria-label="Clase de CI" className="flex flex-wrap" style={{ gap: 4, padding: '6px 12px 0', borderBottom: '1px solid var(--line)' }}>
+        {pestañas.map(t => (
+          <button key={t.clave} role="tab" className="inv-tab" aria-selected={(clase?.clave ?? '') === t.clave}
+            onClick={() => setP({ clase: t.clave, categoria: '' })}>
+            {t.nombre}<span className="inv-tab-n">{t.n?.toLocaleString('es-PE') ?? '–'}</span>
+          </button>
+        ))}
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '2.2fr 1fr 1fr 1fr 1fr 1fr', gap: 10, padding: 16, borderBottom: '1px solid var(--line)' }}>
+        <Campo label="Buscar"><input type="search" className="bit-input w-full" placeholder="Código, nombre, serie, IP, línea, custodio, zona…"
+          value={q} onChange={e => setQ(e.target.value)} /></Campo>
+        <Campo label="Categoría"><Combo value={filtros.categoriaId ?? ''} onChange={v => setP({ categoria: v })}
           opciones={[{ id: '', texto: 'Todas' }, ...categoriasFiltro.map(c => ({ id: c.id, texto: c.nombre }))]} /></Campo>
-        <Campo label="Sede"><Combo value={filtros.sedeId ?? ''} onChange={v => setF({ sedeId: v === '' ? '' : +v })}
+        <Campo label="Sede"><Combo value={filtros.sedeId ?? ''} onChange={v => setP({ sede: v })}
           opciones={[{ id: '', texto: 'Todas' }, ...cat.sedes.map(s => ({ id: s.id, texto: s.nombre }))]} /></Campo>
-        <Campo label="Estado"><Combo value={filtros.estado ?? ''} onChange={v => setF({ estado: String(v) })}
-          opciones={[{ id: '', texto: 'Todos' }, ...cat.estados.map(s => ({ id: s.id, texto: s.nombre }))]} /></Campo>
-        <Campo label="Responsable"><Combo value={filtros.personaId ?? ''} onChange={v => setF({ personaId: v === '' ? '' : +v })}
-          opciones={[{ id: '', texto: 'Todos' }, ...personas.map(p => ({ id: p.id, texto: `${p.apellidos} ${p.nombres}`.trim() }))]} /></Campo>
+        <Campo label="Estado"><Combo value={filtros.estado ?? ''} onChange={v => setP({ estado: v })}
+          opciones={[{ id: '', texto: 'Vigentes' }, ...cat.estados.map(s => ({ id: s.id, texto: s.nombre })), { id: 'todos', texto: 'Todos (con retirados)' }]} /></Campo>
+        <Campo label="Criticidad"><Combo value={filtros.criticidad ?? ''} onChange={v => setP({ criticidad: v })}
+          opciones={[{ id: '', texto: 'Todas' }, ...cat.criticidades.map(s => ({ id: s.id, texto: s.nombre }))]} /></Campo>
+        <Campo label="Custodio"><Combo value={filtros.personaId ?? ''} onChange={v => setP({ custodio: v })}
+          opciones={[{ id: '', texto: 'Todos' }, { id: 0, texto: 'Sin asignar' }, ...personas.map(p => ({ id: p.id, texto: `${p.apellidos} ${p.nombres}`.trim() }))]} /></Campo>
       </div>
 
-      {err && <div role="alert" className="bit-error mb-2">{err}</div>}
+      {err && <div role="alert" className="bit-error" style={{ margin: '12px 16px 0' }}>{err}</div>}
 
-      <Tabla columnas={COLUMNAS} encabezados={['Código', 'Nombre', 'Categoría', 'Sede / zona', 'Responsable', 'Estado', '']}>
-        {data?.items.map(a => (
-          <Fila key={a.id} columnas={COLUMNAS}>
-            <div style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{a.codigo}</div>
-            <div style={{ overflowWrap: 'anywhere' }}>{a.nombre}<div className="bit-note">{[SERVIDORES.find(s => s.id === a.virtualizacion)?.texto, a.hostId ? `en ${data.hosts[a.hostId] ?? '—'}` : null, a.instaladoEnId ? `instalado en ${data.contenedores[a.instaladoEnId] ?? '—'}` : null, a.numeroLinea, a.operador, a.planTarifario, a.marca, a.modelo, a.serie, a.dominio].filter(Boolean).join(' · ')}</div></div>
-            <div>{a.categoria}<div className="bit-note">{cat.tipos.find(t => t.id === a.tipo)?.nombre ?? a.tipo}</div></div>
-            <div>{a.sede}<div className="bit-note">{[a.zona, a.zonaTexto].filter(Boolean).join(' · ')}</div></div>
-            <div>{a.persona ?? <span className="bit-note">Sin responsable</span>}</div>
-            <div>{nombreEstado(a.estado)}
-              {a.fechaCompra && <div className="bit-note">{antiguedad(a.fechaCompra)}</div>}
-              {garantia(a.garantiaFin) && <div className="bit-note" style={garantia(a.garantiaFin)!.vencida ? { color: 'var(--bad, #e5484d)' } : undefined}>{garantia(a.garantiaFin)!.texto}</div>}
-            </div>
-            <div className="flex justify-end gap-1">
-              {borrando === a.id ? (
-                <>
-                  <button className="bit-btn-sec bit-btn-danger" onClick={() => eliminar(a.id)}>Eliminar</button>
-                  <button className="bit-btn-sec" onClick={() => setBorrando(null)}>No</button>
-                </>
-              ) : (
-                <>
-                  <button className="bit-btn-sec" onClick={() => { setAviso(''); setForm({ activo: a }) }}>Editar</button>
-                  <button className="bit-btn-sec" onClick={() => setBorrando(a.id)}>Quitar</button>
-                </>
+      <div style={{ padding: '0 12px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: COLUMNAS, gap: 12, padding: '10px 4px', fontSize: 12, fontWeight: 600, letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--tx-dim)', borderBottom: '1px solid var(--line)' }}>
+          {ENCABEZADOS.map((h, i) => <div key={i}>{h}</div>)}
+        </div>
+
+        {items.map(a => {
+          const abierto = abiertos.has(a.id)
+          const claseA = cat.clases.find(c => c.id === a.claseId)
+          const custodio = a.persona ?? a.custodioArea
+          const det = detalles[a.id]
+          return (
+            <div key={a.id} id={`ci-${a.id}`} style={{ borderBottom: '1px solid var(--line)', background: abierto ? 'rgb(var(--ov) / 0.025)' : undefined }}>
+              <div style={{ display: 'grid', gridTemplateColumns: COLUMNAS, gap: 12, alignItems: 'center', padding: '9px 4px', fontSize: 15, color: 'var(--tx)' }}>
+                <button className="inv-icon-btn" aria-expanded={abierto} aria-label={`Ver más de ${a.codigo}`} onClick={() => alternar(a.id)}>
+                  <ChevronRightIcon aria-hidden style={{ width: 16, height: 16, transform: abierto ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }} />
+                </button>
+                <div className="inv-mono" style={{ fontWeight: 600, fontSize: 13.5 }}>{a.codigo}</div>
+                <div style={{ minWidth: 0 }}>
+                  <div className="flex flex-wrap items-center" style={{ gap: 8 }}>
+                    <span style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{a.nombre}</span>
+                    {!clase && claseA && <span className="inv-badge">{claseA.nombre}</span>}
+                    {a.posibleDuplicado && <span className="inv-badge inv-badge-warn" title="Mismo número de línea o serie que otro registro">REPETIDO</span>}
+                  </div>
+                  <div className="bit-note" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={resumen(a)}>{resumen(a)}</div>
+                </div>
+                <div style={{ minWidth: 0 }}>{a.sede}<div className="bit-note" style={{ overflowWrap: 'anywhere' }}>{[a.zona, a.zonaTexto].filter(Boolean).join(' · ')}</div></div>
+                <div style={{ minWidth: 0, fontSize: 14, color: custodio ? 'var(--tx)' : 'var(--tx-muted)', overflowWrap: 'anywhere' }}>{custodio ?? 'Sin asignar'}</div>
+                <div><EstadoBadge estado={a.estado} /></div>
+                <div style={{ fontSize: 14, fontWeight: 600, color: CRITICIDAD_COLOR[a.criticidad] ?? 'var(--tx)' }}>{a.criticidad}</div>
+                <div style={{ position: 'relative' }} onMouseDown={e => e.stopPropagation()}>
+                  <button className="inv-icon-btn" aria-label={`Acciones para ${a.codigo}`} aria-haspopup="menu" aria-expanded={menu === a.id}
+                    style={{ background: 'transparent', boxShadow: 'none' }} onClick={() => setMenu(m => m === a.id ? null : a.id)}>
+                    <EllipsisHorizontalIcon aria-hidden style={{ width: 20, height: 20 }} />
+                  </button>
+                  {menu === a.id && (
+                    <div className="inv-menu" role="menu">
+                      <button role="menuitem" onClick={() => { setMenu(null); setAviso(''); setForm({ activo: a }) }}>Editar</button>
+                      {a.estado !== 'Retirado' && <button role="menuitem" onClick={() => { setMenu(null); setConfirmar({ id: a.id, accion: 'retirar' }) }}>Retirar</button>}
+                      <button role="menuitem" onClick={() => { setMenu(null); setConfirmar({ id: a.id, accion: 'quitar' }) }}>Quitar (registro por error)</button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {confirmar?.id === a.id && (
+                <div role="alertdialog" aria-label="Confirmar" className="flex flex-wrap items-center justify-end gap-2" style={{ padding: '0 4px 10px' }}>
+                  <span className="bit-note">{confirmar.accion === 'retirar'
+                    ? `¿Retirar ${a.codigo}? Se conserva con estado Retirado y deja de verse entre los vigentes.`
+                    : `¿Quitar ${a.codigo}? Úsalo solo si se registró por error: deja de aparecer y su código no se reutiliza.`}</span>
+                  <button className="bit-btn-sec bit-btn-danger" onClick={ejecutar}>{confirmar.accion === 'retirar' ? 'Retirar' : 'Quitar'}</button>
+                  <button className="bit-btn-sec" onClick={() => setConfirmar(null)}>Cancelar</button>
+                </div>
+              )}
+
+              {abierto && (
+                <div style={{ padding: '2px 4px 16px 52px' }}>
+                  {det === 'cargando' || det === undefined ? <div className="bit-note">Cargando…</div>
+                  : det === 'error' ? <div className="bit-error">No se pudo cargar el detalle. <button className="inv-link" onClick={() => cargarDetalle(a.id)}>Reintentar</button></div>
+                  : <DetalleCI d={det} onIr={irA} onEditar={() => { setAviso(''); setForm({ activo: a }) }} />}
+                </div>
               )}
             </div>
-          </Fila>
-        ))}
-      </Tabla>
-      {data && data.total === 0 && <div className="bit-note py-6 text-center">Sin activos con esos filtros</div>}
-      {data && data.total > POR_PAGINA && <Paginas page={page} total={data.total} pageSize={POR_PAGINA} onPage={setPage} />}
+          )
+        })}
+        {data && total === 0 && <div className="bit-note py-10 text-center">Ningún CI coincide con la búsqueda</div>}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3" style={{ padding: '12px 16px' }}>
+        <div className="bit-note">
+          {data ? `Mostrando ${total === 0 ? 0 : (page - 1) * POR_PAGINA + 1}–${Math.min(page * POR_PAGINA, total)} de ${total.toLocaleString('es-PE')} elementos` : 'Cargando…'}
+          {descripcion && ` · ${descripcion}`}
+        </div>
+        <div className="flex items-center gap-3">
+          {items.length > 0 && <button className="bit-btn-sec" onClick={expandirTodo}>{todosAbiertos ? 'Contraer todo' : 'Expandir todo'}</button>}
+          {total > POR_PAGINA && <>
+            <button className="bit-btn-sec" disabled={page <= 1} onClick={() => setP({ pagina: page - 1 }, false)}><ChevronLeftIcon className="w-4 h-4 inline-block align-[-3px]" /> Anterior</button>
+            <span className="bit-note">Página {page} de {paginas}</span>
+            <button className="bit-btn-sec" disabled={page >= paginas} onClick={() => setP({ pagina: page + 1 }, false)}>Siguiente <ChevronRightIcon className="w-4 h-4 inline-block align-[-3px]" /></button>
+          </>}
+        </div>
+      </div>
 
       {cargando && <CargaMasiva cat={cat} onClose={() => setCargando(false)}
-        onCargado={n => { setCargando(false); setPage(1); setVersion(v => v + 1); setAviso(`Se registraron ${n} activos`) }} />}
+        onCargado={n => { setCargando(false); setP({}); setVersion(v => v + 1); setAviso(`Se registraron ${n} activos`) }} />}
 
       {form && <FormActivo cat={cat} personas={personas} activo={form.activo} onClose={() => setForm(null)}
         onGuardado={codigo => { setForm(null); setVersion(v => v + 1); setAviso(codigo ? `Registrado con el código ${codigo}` : 'Cambios guardados') }} />}
     </section>
+  )
+}
+
+// "Ver más": atributos de la clase, relaciones (directas e inversas) y ciclo de vida
+function DetalleCI({ d, onIr, onEditar }: { d: Detalle; onIr: (id: number, codigo: string | null) => void; onEditar: () => void }) {
+  const c = d.ciclo
+  const ciclo: [string, string | null][] = [
+    ['Adquisición', c.adquisicion], ['Garantía hasta', c.garantiaHasta], ['Alta en inventario', c.alta],
+    ['Último cambio', [c.ultimoCambio.texto, c.ultimoCambio.fecha, c.ultimoCambio.usuario].filter(Boolean).join(' · ')],
+    ['Incidencias abiertas', c.incidenciasAbiertas == null ? null : String(c.incidenciasAbiertas)],
+  ]
+  return (
+    <div className="flex flex-col" style={{ gap: 12 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12 }}>
+        <div className="inv-card">
+          <div className="inv-card-titulo">Atributos{d.clase ? ` · ${d.clase}` : ''}</div>
+          {d.atributos.length === 0 && <div className="bit-note">Sin atributos registrados</div>}
+          {d.atributos.map(x => (
+            <div key={x.clave} className="inv-par"><span>{x.etiqueta}</span><span className="inv-mono" style={{ fontSize: '.85rem' }}>{x.valor ?? '—'}</span></div>
+          ))}
+        </div>
+        <div className="inv-card">
+          <div className="inv-card-titulo">Relaciones</div>
+          {d.relaciones.length === 0 && <div className="bit-note">Sin relaciones</div>}
+          {d.relaciones.map((r, i) => (
+            <div key={i} style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: '.88rem' }}>
+              <span style={{ color: 'var(--tx-muted)' }}>{r.etiqueta}</span>
+              {r.id != null
+                ? <button className="inv-link" onClick={() => onIr(r.id!, r.codigo)}>{[r.codigo, r.nombre].filter(Boolean).join(' · ')}{r.texto && <span className="bit-note"> · {r.texto}</span>}</button>
+                : <span>{r.nombre}</span>}
+            </div>
+          ))}
+        </div>
+        <div className="inv-card">
+          <div className="inv-card-titulo">Ciclo de vida</div>
+          {ciclo.map(([k, v]) => <div key={k} className="inv-par"><span>{k}</span><span>{v || '—'}</span></div>)}
+        </div>
+      </div>
+      {d.notas && <div className="bit-note"><b>Notas:</b> {d.notas}</div>}
+      <div className="flex flex-wrap gap-2">
+        <button className="bit-btn-sec" onClick={onEditar}>Editar</button>
+      </div>
+    </div>
   )
 }
 

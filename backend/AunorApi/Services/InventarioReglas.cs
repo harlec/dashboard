@@ -55,6 +55,12 @@ public static partial class InventarioReglas
 
     public static bool EsVirtual(string? v) => v is "VMware" or "HyperV";
 
+    // Clase CMDB que recibe una categoría nueva si no se elige (ver migration_inventario_cmdb.sql)
+    public static string ClasePorTipo(string tipo) => tipo switch
+    {
+        "Network" => "red", "Service" => "tel", "License" => "sw", "Power" => "cam", _ => "cmp",
+    };
+
     // Lo que no tiene una máquina virtual: no se muestra, no se exige y no se guarda
     public static readonly string[] SoloFisico = ["marca", "modelo", "serie", "codigoInventario", "fechaCompra", "garantiaFin", "costo"];
 

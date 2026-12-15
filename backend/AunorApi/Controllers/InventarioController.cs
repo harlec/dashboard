@@ -4,6 +4,7 @@ using System.Text;
 using AunorApi.Data;
 using AunorApi.Models;
 using AunorApi.Services;
+using System.Text.Json.Nodes;
 using ClosedXML.Excel;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -24,7 +25,7 @@ public record InvPersonaRequest(
     bool? EsGrupo = null, string? Integrantes = null);
 
 // Cuerpo único para los catálogos (sedes, zonas, categorías; las áreas solo usan Nombre y Activo)
-public record InvCatalogoRequest(string? Codigo, string? Nombre, string? Tipo, int? SedeId, bool? Activo, string[]? Campos = null, string? Marca = null);
+public record InvCatalogoRequest(string? Codigo, string? Nombre, string? Tipo, int? SedeId, bool? Activo, string[]? Campos = null, string? Marca = null, int? ClaseId = null);
 
 // Inventario de activos. Roles "ti" y "admin" registran; solo "admin" cambia los catálogos.
 [ApiController]
@@ -36,6 +37,8 @@ public partial class InventarioController(AppDbContext db, AuditService audit) :
 
     static string? Limpio(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
     IActionResult Mal(string m) => BadRequest(new { error = m });
+    const string EstadoTodos = "todos";
+    string NombreUsuario => User.FindFirstValue(ClaimTypes.Name) ?? User.Identity?.Name ?? $"usuario {UsuarioId}";
 
     [HttpGet("catalogos")]
     public async Task<IActionResult> Catalogos() => Ok(new
@@ -43,7 +46,10 @@ public partial class InventarioController(AppDbContext db, AuditService audit) :
         sedes = await db.InvSedes.AsNoTracking().OrderBy(x => x.Nombre).Select(x => new { x.Id, x.Codigo, x.Nombre, x.Activo }).ToListAsync(),
         zonas = await db.InvZonas.AsNoTracking().OrderBy(x => x.Codigo).Select(x => new { x.Id, x.SedeId, x.Codigo, x.Nombre, x.Activo }).ToListAsync(),
         categorias = (await db.InvCategorias.AsNoTracking().OrderBy(x => x.Tipo).ThenBy(x => x.Nombre).ToListAsync())
-            .Select(x => new { x.Id, x.Tipo, x.Codigo, x.Nombre, x.Activo, campos = R.CamposDe(x) }),
+            .Select(x => new { x.Id, x.Tipo, x.Codigo, x.Nombre, x.Activo, x.ClaseId, campos = R.CamposDe(x) }),
+        // Pestañas de la lista: las clases activas por orden, con la definición de sus atributos
+        clases = (await db.InvClases.AsNoTracking().Where(x => x.Activo).OrderBy(x => x.Orden).ToListAsync())
+            .Select(x => new { x.Id, x.Clave, x.Nombre, atributos = JsonNode.Parse(x.AtributosDef) }),
         campos = R.Campos.Select(c => new { id = c.Key, nombre = c.Value }),
         areas = await db.InvAreas.AsNoTracking().OrderBy(x => x.Nombre).Select(x => new { x.Id, x.Nombre, x.Activo }).ToListAsync(),
         modelos = await db.InvModelos.AsNoTracking().OrderBy(x => x.Marca).ThenBy(x => x.Nombre).Select(x => new { x.Id, x.Marca, x.Nombre, x.Activo }).ToListAsync(),
@@ -79,14 +85,20 @@ public partial class InventarioController(AppDbContext db, AuditService audit) :
     }
 
     // ─────────────────────────── Activos ───────────────────────────
-    IQueryable<InvActivo> Filtrar(string? q, string? tipo, int? sedeId, int? categoriaId, string? estado, int? personaId, string? operador = null)
+    // estado: vacío = vigentes (sin retirados), "todos" = incluye retirados. personaId 0 = sin custodio.
+    IQueryable<InvActivo> Filtrar(string? q, string? tipo, int? sedeId, int? categoriaId, string? estado, int? personaId, string? operador = null,
+        int? claseId = null, string? criticidad = null)
     {
         var r = db.InvActivos.AsNoTracking().Where(x => !x.Eliminado);
         if (!string.IsNullOrWhiteSpace(tipo))   r = r.Where(x => x.Categoria.Tipo == tipo);
+        if (claseId is { } k)                   r = r.Where(x => x.Categoria.ClaseId == k);
         if (sedeId is { } s)                    r = r.Where(x => x.SedeId == s);
         if (categoriaId is { } c)               r = r.Where(x => x.CategoriaId == c);
-        if (!string.IsNullOrWhiteSpace(estado)) r = r.Where(x => x.Estado == estado);
-        if (personaId is { } p)                 r = r.Where(x => x.PersonaId == p);
+        if (string.IsNullOrWhiteSpace(estado))  r = r.Where(x => x.Estado != R.Retirado);
+        else if (estado != EstadoTodos)         r = r.Where(x => x.Estado == estado);
+        if (!string.IsNullOrWhiteSpace(criticidad)) r = r.Where(x => x.Criticidad == criticidad);
+        if (personaId == 0)                     r = r.Where(x => x.PersonaId == null && x.CustodioArea == null);
+        else if (personaId is { } p)            r = r.Where(x => x.PersonaId == p);
         if (!string.IsNullOrWhiteSpace(operador)) r = r.Where(x => x.Operador == operador);
         if (!string.IsNullOrWhiteSpace(q))
         {
@@ -99,7 +111,9 @@ public partial class InventarioController(AppDbContext db, AuditService audit) :
                 || (x.InstaladoEnId != null && coinciden.Contains(x.InstaladoEnId.Value))
                 || (x.InstaladoEnId != null && db.InvActivos.Any(h => h.Id == x.InstaladoEnId && h.InstaladoEnId != null && coinciden.Contains(h.InstaladoEnId.Value)))
                 || (x.Serie != null && x.Serie.Contains(t)) || (x.Hostname != null && x.Hostname.Contains(t))
-                || (x.Ip != null && x.Ip.Contains(t)) || (x.NumeroLinea != null && x.NumeroLinea.Contains(t)) || (x.Operador != null && x.Operador.Contains(t)) || (x.ZonaTexto != null && x.ZonaTexto.Contains(t)) || (x.CodigoInventario != null && x.CodigoInventario.Contains(t)));
+                || (x.Ip != null && x.Ip.Contains(t)) || (x.NumeroLinea != null && x.NumeroLinea.Contains(t)) || (x.Operador != null && x.Operador.Contains(t)) || (x.ZonaTexto != null && x.ZonaTexto.Contains(t)) || (x.CodigoInventario != null && x.CodigoInventario.Contains(t))
+                || (x.CustodioArea != null && x.CustodioArea.Contains(t))
+                || (x.Persona != null && (x.Persona.Apellidos + " " + x.Persona.Nombres).Contains(t)));
         }
         return r;
     }
@@ -109,7 +123,7 @@ public partial class InventarioController(AppDbContext db, AuditService audit) :
 
     static object Proyectar(InvActivo x) => new
     {
-        x.Id, x.Codigo, x.Nombre, x.CategoriaId, categoria = x.Categoria.Nombre, tipo = x.Categoria.Tipo,
+        x.Id, x.Codigo, x.Nombre, x.CategoriaId, categoria = x.Categoria.Nombre, tipo = x.Categoria.Tipo, x.Categoria.ClaseId, x.Atributos,
         x.SedeId, sede = x.Sede.Nombre, x.ZonaId, zona = x.Zona?.Nombre, x.ZonaTexto, x.PosibleDuplicado, x.CustodioArea,
         x.PersonaId, persona = x.Persona is null ? null : $"{x.Persona.Apellidos} {x.Persona.Nombres}".Trim(),
         x.Estado, x.Criticidad, x.Marca, x.Modelo, x.Serie, x.Hostname, x.Ip, x.Mac, x.CodigoInventario,
@@ -170,12 +184,16 @@ public partial class InventarioController(AppDbContext db, AuditService audit) :
     [HttpGet("activos")]
     public async Task<IActionResult> Activos(
         [FromQuery] string? q, [FromQuery] string? tipo, [FromQuery] int? sedeId, [FromQuery] int? categoriaId,
-        [FromQuery] string? estado, [FromQuery] int? personaId, [FromQuery] string? operador, [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
+        [FromQuery] string? estado, [FromQuery] int? personaId, [FromQuery] string? operador,
+        [FromQuery] int? claseId, [FromQuery] string? criticidad, [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
     {
         pageSize = Math.Clamp(pageSize, 1, 100); page = Math.Max(1, page);
-        var query = Filtrar(q, tipo, sedeId, categoriaId, estado, personaId, operador);
+        var query = Filtrar(q, tipo, sedeId, categoriaId, estado, personaId, operador, claseId, criticidad);
         var total = await query.CountAsync();
-        var filas = await ConRelaciones(query).OrderByDescending(x => x.CreadoEn).ThenByDescending(x => x.Id)
+        // Lo que coincide por código o número exacto va primero; después, lo instalado en ello
+        var t = q?.Trim() ?? "";
+        var filas = await ConRelaciones(query).OrderBy(x => x.Codigo == t || x.NumeroLinea == t ? 0 : 1)
+            .ThenByDescending(x => x.CreadoEn).ThenByDescending(x => x.Id)
             .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
         var hosts = await CodigosDeHost(filas);
         return Ok(new { total, page, pageSize, items = filas.Select(Proyectar), hosts, contenedores = await Contenedores(filas) });
@@ -376,9 +394,10 @@ public partial class InventarioController(AppDbContext db, AuditService audit) :
     [HttpGet("exportar")]
     public async Task<IActionResult> Exportar(
         [FromQuery] string? q, [FromQuery] string? tipo, [FromQuery] int? sedeId, [FromQuery] int? categoriaId,
-        [FromQuery] string? estado, [FromQuery] int? personaId, [FromQuery] string? operador)
+        [FromQuery] string? estado, [FromQuery] int? personaId, [FromQuery] string? operador,
+        [FromQuery] int? claseId, [FromQuery] string? criticidad)
     {
-        var filas = await ConRelaciones(Filtrar(q, tipo, sedeId, categoriaId, estado, personaId, operador))
+        var filas = await ConRelaciones(Filtrar(q, tipo, sedeId, categoriaId, estado, personaId, operador, claseId, criticidad))
             .OrderBy(x => x.Codigo).Take(20000).ToListAsync();
 
         var hosts = await CodigosDeHost(filas);
@@ -596,6 +615,13 @@ public partial class InventarioController(AppDbContext db, AuditService audit) :
                     if (campos.Any(x => !R.Campos.ContainsKey(x))) return Mal("Hay un campo que no existe");
                     e.Campos = string.Join(',', R.Campos.Keys.Where(campos.Contains));
                 }
+                if (r.ClaseId is { } claseId)
+                {
+                    if (claseId != 0 && !await db.InvClases.AnyAsync(x => x.Id == claseId)) return Mal("La clase no existe");
+                    e.ClaseId = claseId == 0 ? null : claseId;
+                }
+                else if (id is null)   // sin elegir: la clase habitual de su tipo
+                    e.ClaseId = await db.InvClases.Where(x => x.Clave == R.ClasePorTipo(tipo)).Select(x => (int?)x.Id).FirstOrDefaultAsync();
                 e.Tipo = tipo; e.Codigo = codigo; e.Nombre = nombre; e.Activo = r.Activo ?? e.Activo;
                 if (id is null) db.InvCategorias.Add(e);
                 break;
