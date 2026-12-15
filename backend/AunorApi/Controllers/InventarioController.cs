@@ -434,58 +434,6 @@ public partial class InventarioController(AppDbContext db, AuditService audit, I
         });
     }
 
-    [HttpGet("exportar")]
-    public async Task<IActionResult> Exportar(
-        [FromQuery] string? q, [FromQuery] string? tipo, [FromQuery] int? sedeId, [FromQuery] int? categoriaId,
-        [FromQuery] string? estado, [FromQuery] int? personaId, [FromQuery] string? operador,
-        [FromQuery] int? claseId, [FromQuery] string? criticidad)
-    {
-        var filas = await ConRelaciones(Filtrar(q, tipo, sedeId, categoriaId, estado, personaId, operador, claseId, criticidad))
-            .OrderBy(x => x.Codigo).Take(20000).ToListAsync();
-
-        var hosts = await CodigosDeHost(filas);
-        var contenedores = await Contenedores(filas);
-        using var wb = new XLWorkbook();
-        var ws = wb.Worksheets.Add("Inventario");
-        string[] cab = ["Código", "Nombre", "Tipo", "Categoría", "Sede", "Zona", "Responsable", "Estado", "Criticidad", "Marca", "Modelo",
-                        "Serie", "Hostname", "IP", "MAC", "Cód. inventario", "Fecha compra", "Fin garantía", "Costo", "Moneda", "Antigüedad (años)", "Notas",
-                        "Centro de costo", "N.º de línea", "Plan tarifario",
-                        "Dominio", "Tipo de servidor", "Host físico", "Instalado en", "Operador"];
-        for (var i = 0; i < cab.Length; i++) ws.Cell(1, i + 1).Value = cab[i];
-        var head = ws.Range(1, 1, 1, cab.Length);
-        head.Style.Font.Bold = true; head.Style.Fill.BackgroundColor = XLColor.FromHtml("#1F4E5F"); head.Style.Font.FontColor = XLColor.White;
-        for (var i = 0; i < filas.Count; i++)
-        {
-            var a = filas[i]; var row = i + 2;
-            string?[] textos = [a.Codigo, a.Nombre, R.NombreTipo.GetValueOrDefault(a.Categoria.Tipo, a.Categoria.Tipo), a.Categoria.Nombre, a.Sede.Nombre, string.Join(" · ", new[] { a.Zona?.Nombre, a.ZonaTexto }.Where(z => z != null)),
-                a.Persona is null ? null : $"{a.Persona.Apellidos} {a.Persona.Nombres}".Trim(),
-                R.Estados.GetValueOrDefault(a.Estado, a.Estado), R.Criticidades.GetValueOrDefault(a.Criticidad, a.Criticidad),
-                a.Marca, a.Modelo, a.Serie, a.Hostname, a.Ip, a.Mac, a.CodigoInventario];
-            for (var c = 0; c < textos.Length; c++) ws.Cell(row, c + 1).Value = textos[c] ?? "";
-            if (a.FechaCompra is { } fc) { ws.Cell(row, 17).Value = fc; ws.Cell(row, 17).Style.DateFormat.Format = "dd/MM/yyyy"; }
-            if (a.GarantiaFin is { } gf) { ws.Cell(row, 18).Value = gf; ws.Cell(row, 18).Style.DateFormat.Format = "dd/MM/yyyy"; }
-            if (a.Costo is { } costo) { ws.Cell(row, 19).Value = costo; ws.Cell(row, 19).Style.NumberFormat.Format = "#,##0.00"; }
-            ws.Cell(row, 20).Value = a.Costo is null ? "" : a.Moneda;
-            if (a.FechaCompra is { } compra) ws.Cell(row, 21).Value = Math.Round((DateTime.Today - compra).TotalDays / 365.25, 1);
-            ws.Cell(row, 22).Value = a.Notas ?? "";
-            ws.Cell(row, 23).Value = a.CentroCosto ?? "";
-            ws.Cell(row, 24).Value = a.NumeroLinea ?? "";
-            ws.Cell(row, 25).Value = a.PlanTarifario ?? "";
-            ws.Cell(row, 26).Value = a.Dominio ?? "";
-            ws.Cell(row, 27).Value = a.Virtualizacion is null ? "" : R.Virtualizaciones.GetValueOrDefault(a.Virtualizacion, a.Virtualizacion);
-            ws.Cell(row, 28).Value = a.HostId is { } h ? hosts.GetValueOrDefault(h, "") : "";
-            ws.Cell(row, 29).Value = a.InstaladoEnId is { } en ? contenedores.GetValueOrDefault(en, "") : "";
-            ws.Cell(row, 30).Value = a.Operador ?? "";
-        }
-        ws.SheetView.FreezeRows(1);
-        ws.Columns().AdjustToContents(1, 1, 50);
-
-        using var ms = new MemoryStream();
-        wb.SaveAs(ms);
-        await audit.RegistrarAsync("INVENTARIO_EXPORTADO", null, $"{filas.Count} activos");
-        return File(ms.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"inventario_{DateTime.Now:yyyyMMdd_HHmm}.xlsx");
-    }
-
     // ─────────────────────────── Personas ───────────────────────────
     [HttpGet("personas")]
     public async Task<IActionResult> Personas() => Ok(await db.InvPersonas.AsNoTracking()

@@ -198,7 +198,10 @@ export function Activos({ cat }: { cat: Catalogos }) {
         <div role="status" className="bit-note">{aviso}</div>
         <div className="flex flex-wrap gap-2">
           <button className="bit-btn-sec" onClick={() => { setAviso(''); setCargando(true) }}>Carga masiva</button>
-          <a className="bit-btn-sec" href={inventarioApi.exportarUrl(filtros)} download>Exportar a Excel</a>
+          <a className="bit-btn-sec" href={inventarioApi.exportarUrl(filtros)} download
+            title={clase ? `Una hoja con las columnas de ${clase.nombre}, con los filtros actuales` : 'Una hoja por clase, con los filtros actuales'}>
+            {clase ? `Exportar ${clase.nombre}` : 'Exportar a Excel'}{data ? ` (${total.toLocaleString('es-PE')})` : ''}
+          </a>
           <button className="sigma-btn rounded-xl py-2 px-5 font-bold" onClick={() => { setAviso(''); setForm({ activo: null }) }}>
             <PlusIcon className="w-4 h-4 inline-block align-[-3px]" /> Registrar CI
           </button>
@@ -327,7 +330,7 @@ export function Activos({ cat }: { cat: Catalogos }) {
         </div>
       </div>
 
-      {cargando && <CargaMasiva cat={cat} onClose={() => setCargando(false)}
+      {cargando && <CargaMasiva cat={cat} claseInicial={clase?.id ?? 0} onClose={() => setCargando(false)}
         onCargado={n => { setCargando(false); setP({}); setVersion(v => v + 1); setAviso(`Se registraron ${n} activos`) }} />}
 
       {rapida?.accion === 'estado' && <CambiarEstado a={rapida.a} cat={cat} onClose={() => setRapida(null)}

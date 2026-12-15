@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using AunorApi.Models;
 using ClosedXML.Excel;
@@ -19,7 +21,8 @@ public partial class InventarioController
     // Campo = id de InventarioReglas.Campos; null = la columna va en todas las plantillas
     static readonly (string Titulo, string? Campo)[] ColumnasCarga =
     [
-        ("Categoría", null), ("Sede", null), ("Tipo de servidor", "virtualizacion"), ("Host físico", "virtualizacion"), ("Zona / vía", "zona"), ("Instalado en", "instaladoEn"), ("Nombre", null), ("Responsable", "responsable"),
+        ("Categoría", null), ("Sede", null), ("Tipo de servidor", "virtualizacion"), ("Host físico", "virtualizacion"), ("Zona / vía", "zona"), ("Ubicación", null),
+        ("Instalado en", "instaladoEn"), ("Nombre", null), ("Responsable", "responsable"), ("Área custodia", "responsable"),
         ("Estado", null), ("Criticidad", "criticidad"), ("N.º de línea", "numeroLinea"), ("Operador", "operador"), ("Plan tarifario", "plan"),
         ("Centro de costo", "centroCosto"), ("Marca", "marca"), ("Modelo", "modelo"), ("Número de serie", "serie"),
         ("Hostname", "hostname"), ("Dominio", "dominio"), ("Dirección IP", "ip"), ("MAC", "mac"), ("Código de inventario", "codigoInventario"),
@@ -38,17 +41,29 @@ public partial class InventarioController
     static string NombreCompleto(InvPersona p) => $"{p.Apellidos} {p.Nombres}".Trim();
 
     [HttpGet("plantilla")]
-    public async Task<IActionResult> Plantilla([FromQuery] int? categoriaId)
+    public async Task<IActionResult> Plantilla([FromQuery] int? categoriaId, [FromQuery] int? claseId)
     {
-        var categorias = await db.InvCategorias.AsNoTracking().Where(x => x.Activo && (categoriaId == null || x.Id == categoriaId))
+        var categorias = await db.InvCategorias.AsNoTracking()
+            .Where(x => x.Activo && (categoriaId == null || x.Id == categoriaId) && (claseId == null || x.ClaseId == claseId))
             .OrderBy(x => x.Tipo).ThenBy(x => x.Nombre).ToListAsync();
         if (categorias.Count == 0) return Mal("La categoría no existe o está desactivada");
+        // Atributos de la clase (de la elegida o de la categoría): sus columnas propias se suman y los del JSON van al final
+        var claseDe = claseId ?? (categoriaId != null ? categorias[0].ClaseId : null);
+        var clase = claseDe is { } k ? await db.InvClases.AsNoTracking().FirstOrDefaultAsync(x => x.Id == k) : null;
+        var def = clase is null ? [] : (JsonNode.Parse(clase.AtributosDef) as JsonArray ?? []).OfType<JsonObject>().OrderBy(d => (int?)d["orden"] ?? 99).ToList();
+        var deClase = def.Where(d => (string?)d["origen"] != "json")
+            .Select(d => (string)d["clave"]! switch { "planTarifario" => "plan", "instalado_en" => "instaladoEn", var c => c }).ToHashSet();
+        var jsonDef = def.Where(d => (string?)d["origen"] == "json").ToList();
+        var areas = await db.InvAreas.AsNoTracking().Where(x => x.Activo).OrderBy(x => x.Nombre).Select(x => x.Nombre).ToListAsync();
         var sedes = await db.InvSedes.AsNoTracking().Where(x => x.Activo).OrderBy(x => x.Nombre).ToListAsync();
         var zonas = await db.InvZonas.AsNoTracking().Include(x => x.Sede).Where(x => x.Activo).OrderBy(x => x.Sede.Nombre).ThenBy(x => x.Codigo).ToListAsync();
         var personas = await db.InvPersonas.AsNoTracking().Where(x => x.Activo).OrderBy(x => x.Apellidos).ThenBy(x => x.Nombres).ToListAsync();
 
         var visibles = categorias.SelectMany(R.CamposDe).ToHashSet();
-        var columnas = ColumnasCarga.Where(c => categoriaId == null || c.Campo is null || visibles.Contains(c.Campo)).Select(c => c.Titulo).ToList();
+        var columnas = ColumnasCarga.Where(c => (categoriaId == null && claseId == null) || c.Campo is null || visibles.Contains(c.Campo) || deClase.Contains(c.Campo))
+            .Select(c => c.Titulo).ToList();
+        var fechasJson = jsonDef.Where(d => (string?)d["tipo"] == "fecha").Select(d => (string)d["etiqueta"]!).ToHashSet();
+        columnas.InsertRange(columnas.IndexOf("N.º correlativo"), jsonDef.Select(d => (string)d["etiqueta"]!).Where(e => !columnas.Contains(e)));
 
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("Carga");
@@ -58,7 +73,8 @@ public partial class InventarioController
         {
             ws.Cell(1, i + 1).Value = columnas[i];
             // como texto, para que Excel no convierta líneas, series ni códigos en números
-            if (columnas[i] is not ("Fecha de compra" or "Fin de garantía" or "Costo")) ws.Column(i + 1).Style.NumberFormat.Format = "@";
+            if (fechasJson.Contains(columnas[i])) ws.Column(i + 1).Style.NumberFormat.Format = "dd/MM/yyyy";
+            else if (columnas[i] is not ("Fecha de compra" or "Fin de garantía" or "Costo")) ws.Column(i + 1).Style.NumberFormat.Format = "@";
             else ws.Column(i + 1).Style.NumberFormat.Format = columnas[i] == "Costo" ? "#,##0.00" : "dd/MM/yyyy";
             ws.Column(i + 1).Width = columnas[i] is "Categoría" or "Responsable" or "Nombre" ? 34 : 20;
         }
@@ -86,6 +102,12 @@ public partial class InventarioController
         Lista("Moneda", ["PEN", "USD"]);
         Lista("Dominio", R.Dominios);
         Lista("Tipo de servidor", R.Virtualizaciones.Values);
+        Lista("Área custodia", areas);
+        foreach (var d in jsonDef)
+        {
+            if ((string?)d["tipo"] == "bool") Lista((string)d["etiqueta"]!, ["Sí", "No"]);
+            else if (d["opciones"] is JsonArray ops) Lista((string)d["etiqueta"]!, ops.Select(o => (string)o!));
+        }
 
         // Las zonas dependen de la sede: se listan como referencia, sin desplegable
         col++;
@@ -111,7 +133,9 @@ public partial class InventarioController
         [
             "Llena una fila por activo en la hoja Carga. No cambies los títulos.",
             "Obligatorios: Categoría y Sede. En equipos (HW) también fecha de compra, fin de garantía y costo.",
-            "Nombre vacío: se usa el de la categoría. Estado vacío: Activo.",
+            clase is null ? "Plantilla general: todas las categorías." : $"Plantilla de la clase {clase.Nombre}: trae sus atributos (los del final son propios de la clase).",
+            "Nombre vacío: se usa el de la categoría. Estado vacío: En uso.",
+            "Ubicación: texto libre (km 440+000 · S-N, Vía 3, Sala de equipos…). Área custodia: si el responsable es un área y no una persona.",
             "Fechas en formato día/mes/año. Costo sin símbolo de moneda; en telefonía, sin IGV.",
             "N.º correlativo: solo si el equipo ya tiene número. Vacío: el sistema asigna el siguiente.",
             "El responsable debe estar registrado en Inventario → Personas.",
@@ -124,8 +148,28 @@ public partial class InventarioController
 
         using var ms = new MemoryStream();
         wb.SaveAs(ms);
-        var sufijo = categoriaId == null ? "" : $"_{R.Prefijo(categorias[0].Tipo, categorias[0].Codigo)}";
+        var sufijo = categoriaId != null ? $"_{R.Prefijo(categorias[0].Tipo, categorias[0].Codigo)}" : clase != null ? $"_{clase.Clave}" : "";
         return File(ms.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"plantilla_inventario{sufijo}.xlsx");
+    }
+
+    // Atributos de la clase de la categoría, tal como vienen en sus columnas (fechas de Excel → AAAA-MM-DD, Sí/No → true/false)
+    static Dictionary<string, JsonElement>? AtributosDeFila(InvCategoria cat, Dictionary<int, List<JsonObject>> jsonPorClase, Func<string, IXLCell?> celda)
+    {
+        if (cat.ClaseId is not { } k || !jsonPorClase.TryGetValue(k, out var defs) || defs.Count == 0) return null;
+        var r = new Dictionary<string, JsonElement>();
+        foreach (var d in defs)
+        {
+            if (celda((string)d["etiqueta"]!) is not { } c) continue;
+            var v = (string?)d["tipo"] switch
+            {
+                "fecha" when c.Value.IsDateTime => c.Value.GetDateTime().ToString("yyyy-MM-dd"),
+                "fecha" when DateTime.TryParseExact(Texto(c), "d/M/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var f) => f.ToString("yyyy-MM-dd"),
+                "bool" => Clave(Texto(c)) switch { "si" or "true" or "1" => "true", "no" or "false" or "0" => "false", var t => t },
+                _ => Texto(c),
+            };
+            if (v != "") r[(string)d["clave"]!] = JsonSerializer.SerializeToElement(v);
+        }
+        return r;
     }
 
     static string Texto(IXLCell c) =>
@@ -161,7 +205,7 @@ public partial class InventarioController
 
     [HttpPost("importar")]
     [RequestSizeLimit(MaxBytesCarga)]
-    public async Task<IActionResult> Importar(IFormFile? archivo)
+    public async Task<IActionResult> Importar(IFormFile? archivo, [FromQuery] bool soloValidar = false)
     {
         if (archivo is null || archivo.Length == 0) return Mal("Elige el archivo de Excel");
         if (archivo.Length > MaxBytesCarga) return Mal("El archivo supera los 5 MB");
@@ -182,6 +226,9 @@ public partial class InventarioController
         if (filas.Count > MaxFilasCarga) return Mal($"Se admiten hasta {MaxFilasCarga} filas por archivo");
 
         var categorias = await db.InvCategorias.AsNoTracking().Where(x => x.Activo).ToListAsync();
+        // Atributos JSON de cada clase: se leen de la columna con su etiqueta
+        var jsonPorClase = (await db.InvClases.AsNoTracking().ToListAsync()).ToDictionary(k => k.Id,
+            k => (JsonNode.Parse(k.AtributosDef) as JsonArray ?? []).OfType<JsonObject>().Where(d => (string?)d["origen"] == "json").ToList());
         var sedes = await db.InvSedes.AsNoTracking().Where(x => x.Activo).ToListAsync();
         var zonas = await db.InvZonas.AsNoTracking().Where(x => x.Activo).ToListAsync();
         var personas = await db.InvPersonas.AsNoTracking().Where(x => x.Activo).ToListAsync();
@@ -276,7 +323,8 @@ public partial class InventarioController
             var r = new InvActivoRequest(T("Nombre"), cat.Id, sede!.Id, zonaId, personaId, estado, criticidad,
                 T("Marca"), T("Modelo"), T("Número de serie"), T("Hostname"), T("Dirección IP"), T("MAC"), T("Código de inventario"),
                 compra, garantia, T("Notas"), correlativo, costo, moneda, T("Centro de costo"), T("N.º de línea"), T("Plan tarifario"),
-                T("Dominio"), virtualizacion, hostId, instaladoEn, T("Operador"));
+                T("Dominio"), virtualizacion, hostId, instaladoEn, T("Operador"),
+                AtributosDeFila(cat, jsonPorClase, Celda), T("Ubicación"), T("Área custodia"));
 
             // Las mismas reglas que al registrar uno por uno, más los repetidos dentro del archivo
             if (await Validar(r) is { } invalido) { Error(invalido); continue; }
@@ -299,11 +347,14 @@ public partial class InventarioController
             Copiar(activo, r);
             if (R.CamposDe(cat).Contains("virtualizacion")) activo.Virtualizacion ??= "Fisico";
             if (activo.Nombre == "") activo.Nombre = cat.Nombre;
+            if (await AplicarAtributos(activo, r.Atributos) is { } malAtributo) { Error(malAtributo); continue; }
             nuevos.Add((activo, prefijo, correlativo, n));
         }
 
         if (errores.Count > 0)
             return BadRequest(new { error = $"No se cargó nada: hay {errores.Count} error(es). Corrígelos y vuelve a subir el archivo", errores = errores.Take(100) });
+
+        if (soloValidar) return Ok(new { validos = nuevos.Count, soloValidar = true });
 
         // Primero los números fijados a mano, para que los automáticos sigan después de ellos
         foreach (var x in nuevos.Where(x => x.Correlativo is not null))

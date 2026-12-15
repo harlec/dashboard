@@ -118,14 +118,14 @@ export const inventarioApi = {
   quitarRelacion: (id: number, relacionId: number) => req<void>(`/activos/${id}/relaciones/${relacionId}`, { method: 'DELETE' }),
   conciliacionPostesSos: () => req<{ postesActivos: number; coinciden: number; filas: FilaConciliacion[] }>('/conciliacion/postes-sos'),
   exportarUrl: (f: Filtros) => `${BASE}/exportar?${qs(f)}`,
-  plantillaUrl: (categoriaId: number | null) => `${BASE}/plantilla?${qs({ categoriaId })}`,
+  plantillaUrl: (categoriaId: number | null, claseId: number | null = null) => `${BASE}/plantilla?${qs({ categoriaId, claseId })}`,
   // No usa req: el cuerpo es un archivo y los errores traen la lista de filas
-  importar: async (archivo: File) => {
+  importar: async (archivo: File, soloValidar = false) => {
     const form = new FormData()
     form.append('archivo', archivo)
-    const res = await fetch(`${BASE}/importar`, { method: 'POST', credentials: 'include', body: form })
+    const res = await fetch(`${BASE}/importar${soloValidar ? '?soloValidar=true' : ''}`, { method: 'POST', credentials: 'include', body: form })
     if (res.status === 401) { window.location.href = '/login'; throw new Error('Unauthorized') }
-    const r = await res.json().catch(() => null) as { creados?: number; error?: string; errores?: string[] } | null
+    const r = await res.json().catch(() => null) as { creados?: number; validos?: number; error?: string; errores?: string[] } | null
     if (!r) throw new Error(`Error ${res.status}`)
     return r
   },
