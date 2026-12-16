@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { api, type EquipoLive, type EstacionLive, type ViaConteo } from '../api/client'
 import { severidadDac as severidadDacBase } from '../lib/dac'
 
@@ -86,9 +86,13 @@ interface Props {
   onEquipoClick: (eq: EquipoLive) => void
   /** Alto de cada fila de chips (px del lienzo de 1920). El muro usa 30. */
   rowH?: number
+  /** Título del panel (Redes y comunicaciones lo llama "Estaciones de peaje") */
+  titulo?: string
+  /** Estilo extra del título (p. ej. mayúsculas como "Conectividad de nodos") */
+  tituloEstilo?: CSSProperties
 }
 
-export function MatrizEquipos({ estaciones, onEquipoClick, rowH = 32 }: Props) {
+export function MatrizEquipos({ estaciones, onEquipoClick, rowH = 32, titulo = 'Equipos en campo', tituloEstilo }: Props) {
   const [vias, setVias] = useState<ViaConteo[]>([])
   const [soloFallas, setSoloFallas] = useState(() => {
     try { return localStorage.getItem('muro_resaltar_solo_fallas') !== '0' } catch { return true }
@@ -209,7 +213,7 @@ export function MatrizEquipos({ estaciones, onEquipoClick, rowH = 32 }: Props) {
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 14 }}>
-          <div style={{ fontSize: 24, fontWeight: 600, letterSpacing: '-0.01em' }}>Equipos en campo</div>
+          <div style={{ fontSize: 24, fontWeight: 600, letterSpacing: '-0.01em', ...tituloEstilo }}>{titulo}</div>
           <div style={{ fontSize: 16, fontWeight: 500, color: 'var(--tx-dim)' }}>
             {soloFallas ? 'el color aparece solo donde hay que mirar' : 'todos los estados a color'}
           </div>

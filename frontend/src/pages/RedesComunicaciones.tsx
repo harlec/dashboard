@@ -262,6 +262,9 @@ function GrupoCampo({ titulo, nota, cuadros }: { titulo: string; nota: string; c
   )
 }
 
+// La tarjeta "Estaciones" queda oculta por ahora: su espacio lo usa "Postes en campo". Poner true para volver a mostrarla.
+const MOSTRAR_ESTACIONES = false
+
 interface AlertaActiva { key: string; tag: 'SOS' | 'EQUIPO' | 'RED'; sev: 'critico' | 'warn'; titulo: string; detalle: string; min: number | null }
 
 export function RedesComunicaciones() {
@@ -508,12 +511,12 @@ export function RedesComunicaciones() {
         </div>
 
         {/* ── Fila 1: conectividad de nodos · estaciones · postes SOS en campo ── */}
-        <div style={{ flex: '0 0 400px', minHeight: 0, display: 'grid', gridTemplateColumns: '1.35fr 0.8fr 1.1fr', gap: 12 }}>
+        <div style={{ flex: '0 0 400px', minHeight: 0, display: 'grid', gridTemplateColumns: MOSTRAR_ESTACIONES ? '1.35fr 0.8fr 1.1fr' : '1fr 1.2fr', gap: 12 }}>
           <Card id="equipos" foco={foco} onFocus={onFocus} style={{ padding: '14px 18px' }}>
             <SigmaTopologia estaciones={estaciones} servicioChecks={checksServ} hud={hud} />
           </Card>
 
-          <Card id="estaciones" foco={foco} onFocus={onFocus} style={{ padding: '14px 20px 12px', justifyContent: 'space-between' }}>
+          {MOSTRAR_ESTACIONES && <Card id="estaciones" foco={foco} onFocus={onFocus} style={{ padding: '14px 20px 12px', justifyContent: 'space-between' }}>
             <CardHeader title="Estaciones" right={<div style={{ fontSize: 14, fontWeight: 500, color: TEXTO.terciario }}>equipos · latencia · 30 d</div>} />
             <div style={{ display: 'grid', gridTemplateColumns: '84px 1fr 58px 52px 54px', gap: '0 10px', fontSize: 12, fontWeight: 600, letterSpacing: '.1em', color: TEXTO.terciario, marginTop: 6 }}>
               <span>ESTACIÓN</span><span>EQUIPOS</span><span style={{ textAlign: 'right' }}>N.º</span><span style={{ textAlign: 'right' }}>LAT.</span><span style={{ textAlign: 'right' }}>30 D</span>
@@ -550,12 +553,16 @@ export function RedesComunicaciones() {
                 })}
               </div>
             </div>
-          </Card>
+          </Card>}
 
           <Card id="campo" foco={foco} onFocus={onFocus} style={{ padding: '14px 18px 12px', gap: 8 }}>
-            <CardHeader title="Postes SOS en campo" right={<div style={{ fontSize: 13, fontWeight: 500, color: TEXTO.terciario }}>
+            {/* Mismo estilo de título que "Conectividad de nodos" (SigmaTopologia) */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flex: '0 0 auto' }}>
+              <div style={{ fontSize: 17, fontWeight: 600, letterSpacing: '.14em', textTransform: 'uppercase', color: PANEL.acento }}>Postes en campo</div>
+              <div style={{ fontSize: 13, fontWeight: 500, color: TEXTO.terciario }}>
               <span style={{ color: SEM.ok }}>{nSos('up')} operativos</span> · <span style={{ color: PANEL.rojo }}>{nSos('down')} sin comunicación</span> · <span style={{ color: SEM.warn }}>{nSos('degraded')} no confirmado</span>
-            </div>} />
+              </div>
+            </div>
             <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', flex: 1, gap: 6 }}>
               <GrupoCampo titulo="Postes SOS · módulo" nota={`${vivosSos}/${sos.length} contestan`} cuadros={chicosSos} />
               <GrupoCampo titulo="Cámaras SOS" nota={camSinDatos ? `sin correos desde ${campo?.ultimoCorreoCamaras ? new Date(campo.ultimoCorreoCamaras).toLocaleDateString('es-PE') : '—'}` : `${camUp}/${chicosCam.length} en línea`} cuadros={chicosCam} />
@@ -567,7 +574,8 @@ export function RedesComunicaciones() {
 
         {/* ── Fila 2: equipos en campo a todo el ancho (las alertas van en la franja de abajo) ── */}
         <div style={{ flex: '1 1 auto', minHeight: 0, overflow: 'hidden' }}>
-          <MatrizEquipos estaciones={estaciones} onEquipoClick={setEquipoSel} rowH={30} />
+          <MatrizEquipos estaciones={estaciones} onEquipoClick={setEquipoSel} rowH={30} titulo="Estaciones de peaje"
+            tituloEstilo={{ fontSize: 17, fontWeight: 600, letterSpacing: '.14em', textTransform: 'uppercase', color: PANEL.acento }} />
         </div>
 
         {/* ── Feed de alertas (igual que el Panel de control) ── */}
