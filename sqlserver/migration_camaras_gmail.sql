@@ -16,7 +16,7 @@ SELECT v.clave, v.valor FROM (VALUES
     (N'camaras_gmail_password2',     N''),
     (N'camaras_gmail_ids2',          N''),
     (N'camaras_gmail_asunto',        N'Prueba_de_mantenimiento'),
-    (N'camaras_gmail_grupo',         N'sos'),
+    (N'camaras_gmail_grupo',         N'monitoreo'),
     (N'camaras_gmail_intervalo_min', N'15')
 ) v (clave, valor)
 WHERE NOT EXISTS (SELECT 1 FROM configuracion c WHERE c.clave = v.clave);

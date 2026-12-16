@@ -21,6 +21,9 @@ public class CamaraWorkerService(
     ILogger<CamaraWorkerService> log) : BackgroundService
 {
     public record Cuenta(string Email, string Password, HashSet<int> Ids);
+
+    // Último correo ya procesado por cuenta: cada ciclo solo lee los nuevos (al reiniciar se relee el día completo)
+    readonly Dictionary<string, uint> ultimoUid = new(StringComparer.OrdinalIgnoreCase);
     public record Ajustes(List<Cuenta> Cuentas, string Asunto, int IntervaloMin, string Host, int Puerto);
 
     protected override async Task ExecuteAsync(CancellationToken ct)
@@ -78,7 +81,7 @@ public class CamaraWorkerService(
             await client.Inbox.OpenAsync(FolderAccess.ReadOnly, ct);
             var uids = await client.Inbox.SearchAsync(SearchQuery.And(SearchQuery.DeliveredAfter(DateTime.UtcNow.AddHours(-25)), SearchQuery.SubjectContains(a.Asunto)), ct);
             var camaras = new SortedSet<int>();
-            foreach (var uid in uids.TakeLast(300))
+            foreach (var uid in uids.TakeLast(60))   // los últimos 60 bastan para ver qué cámaras reportan, y responde rápido
             {
                 var msg = await client.Inbox.GetMessageAsync(uid, ct);
                 var id = ParseCameraId(TextoCompleto(msg));
@@ -87,7 +90,7 @@ public class CamaraWorkerService(
             await client.DisconnectAsync(true, ct);
             return (true, uids.Count == 0
                 ? $"{c.Email}: conexión correcta, pero no hay correos con asunto “{a.Asunto}” en las últimas 25 h."
-                : $"{c.Email}: conexión correcta. {uids.Count} correo(s) en 25 h de {camaras.Count} cámara(s): {string.Join(", ", camaras)}.");
+                : $"{c.Email}: conexión correcta. {uids.Count} correo(s) desde ayer; en los últimos {Math.Min(60, uids.Count)} reportan {camaras.Count} cámara(s): {string.Join(", ", camaras)}.");
         }
         catch (MailKit.Security.AuthenticationException)
         {
@@ -111,9 +114,12 @@ public class CamaraWorkerService(
             await inbox.OpenAsync(FolderAccess.ReadOnly, ct);
             var since = DateTime.UtcNow.AddHours(-25);
             var results = await inbox.SearchAsync(SearchQuery.And(SearchQuery.DeliveredAfter(since), SearchQuery.SubjectContains(a.Asunto)), ct);
+            var desde = ultimoUid.GetValueOrDefault(c.Email);
+            var nuevos = results.Where(u => u.Id > desde).ToList();
+            if (nuevos.Count > 0) ultimoUid[c.Email] = nuevos.Max(u => u.Id);
 
             using var db = NuevaDb();
-            foreach (var uid in results)
+            foreach (var uid in nuevos)
             {
                 if (ct.IsCancellationRequested) break;
                 var msg = await inbox.GetMessageAsync(uid, ct);
