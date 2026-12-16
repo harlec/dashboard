@@ -40,7 +40,7 @@ public class CamarasController(AppDbContext db, IConfiguration config) : Control
             int? min = c.UltimoEmail.HasValue
                 ? (int)(now - c.UltimoEmail.Value).TotalMinutes
                 : null;
-            bool online = c.UltimoEmail.HasValue && min <= 70;
+            bool online = c.UltimoEmail.HasValue && min <= CamaraWorkerService.OnlineMin;
             return new CamaraStatusDto(c.Id, c.Camara, c.UltimoEmail, min, online);
         });
 

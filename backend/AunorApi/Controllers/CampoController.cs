@@ -19,7 +19,7 @@ namespace AunorApi.Controllers;
 [Authorize]
 public partial class CampoController(AppDbContext db, IConfiguration config) : ControllerBase
 {
-    const int CamaraOnlineMin = 70;          // igual que CamarasController
+    const int CamaraOnlineMin = CamaraWorkerService.OnlineMin;   // 90 min, igual que el sistema anterior
     const int CamaraSinDatosHoras = 24;      // más que esto sin correo: la fuente no está informando
 
     [GeneratedRegex(@"(\d{1,4})\s*$")] private static partial Regex RxNumeroFinal();

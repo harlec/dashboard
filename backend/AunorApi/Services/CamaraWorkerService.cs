@@ -6,6 +6,7 @@ using MailKit.Net.Imap;
 using MailKit.Search;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using MimeKit;
 
 namespace AunorApi.Services;
 
@@ -80,7 +81,7 @@ public class CamaraWorkerService(
             foreach (var uid in uids.TakeLast(300))
             {
                 var msg = await client.Inbox.GetMessageAsync(uid, ct);
-                var id = ParseCameraId(msg.TextBody ?? "");
+                var id = ParseCameraId(TextoCompleto(msg));
                 if (id > 0) camaras.Add(id);
             }
             await client.DisconnectAsync(true, ct);
@@ -116,11 +117,12 @@ public class CamaraWorkerService(
             {
                 if (ct.IsCancellationRequested) break;
                 var msg = await inbox.GetMessageAsync(uid, ct);
-                var camId = ParseCameraId(msg.TextBody ?? "");
+                var texto = TextoCompleto(msg);
+                var camId = ParseCameraId(texto);
                 // Sin lista de cámaras configurada se aceptan todas
                 if (camId is <= 0 or > 255 || (c.Ids.Count > 0 && !c.Ids.Contains(camId))) continue;
 
-                var fecha = msg.Date.UtcDateTime;
+                var fecha = FechaEvento(texto, msg.Date.UtcDateTime);
                 var row = await db.CamarasHeartbeat.FirstOrDefaultAsync(x => x.Camara == camId, ct);
                 if (row is null)
                 {
@@ -137,7 +139,7 @@ public class CamaraWorkerService(
                 await db.SaveChangesAsync(ct);
 
                 int minDesde = (int)(DateTime.UtcNow - fecha).TotalMinutes;
-                await hub.Clients.All.SendAsync("CamaraUpdated", camId, fecha, minDesde, minDesde <= 70, ct);
+                await hub.Clients.All.SendAsync("CamaraUpdated", camId, fecha, minDesde, minDesde <= OnlineMin, ct);
             }
             await client.DisconnectAsync(true, ct);
         }
@@ -147,10 +149,53 @@ public class CamaraWorkerService(
         }
     }
 
+    // Igual que el sistema anterior (PHP): una cámara está en línea si su último correo tiene 90 min o menos
+    public const int OnlineMin = 90;
+
+    // Todo el texto del correo: cuerpo de texto, HTML y cualquier parte de texto o adjunto (MimeKit ya decodifica
+    // base64 y quoted-printable). El sistema anterior buscaba "CAM_MON_" también en las partes base64.
+    public static string TextoCompleto(MimeMessage msg)
+    {
+        var partes = new List<string?> { msg.TextBody, msg.HtmlBody };
+        foreach (var p in msg.BodyParts.Concat(msg.Attachments).OfType<MimePart>())
+        {
+            if (p is TextPart t) { partes.Add(t.Text); continue; }
+            if (p.Content is null || p.Content.Stream.Length > 1_000_000) continue;    // imágenes grandes: no traen el código
+            using var ms = new MemoryStream();
+            p.Content.DecodeTo(ms);
+            partes.Add(System.Text.Encoding.UTF8.GetString(ms.ToArray()));
+        }
+        return string.Join("\n", partes.Where(t => !string.IsNullOrEmpty(t)).Distinct());
+    }
+
+    // Hora del evento que la cámara escribe en el cuerpo ("dd/mm/aaaa hh:mm:ss", hora de Lima), como el sistema anterior.
+    // Se guarda en UTC. Si no viene o no es creíble, se usa la hora del correo.
+    public static DateTime FechaEvento(string texto, DateTime fechaCorreoUtc)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(texto, @"(\d{2})/(\d{2})/(\d{4})\s+(\d{2}):(\d{2}):(\d{2})");
+        if (!m.Success) return fechaCorreoUtc;
+        try
+        {
+            var local = new DateTime(int.Parse(m.Groups[3].Value), int.Parse(m.Groups[2].Value), int.Parse(m.Groups[1].Value),
+                int.Parse(m.Groups[4].Value), int.Parse(m.Groups[5].Value), int.Parse(m.Groups[6].Value), DateTimeKind.Unspecified);
+            var utc = TimeZoneInfo.ConvertTimeToUtc(local, ZonaLima());
+            // Reloj de la cámara desfasado: si difiere más de 6 h del correo, manda la hora del correo
+            return Math.Abs((utc - fechaCorreoUtc).TotalHours) <= 6 ? utc : fechaCorreoUtc;
+        }
+        catch (ArgumentException) { return fechaCorreoUtc; }
+    }
+
+    static TimeZoneInfo ZonaLima()
+    {
+        foreach (var id in new[] { "America/Lima", "SA Pacific Standard Time" })
+            try { return TimeZoneInfo.FindSystemTimeZoneById(id); } catch (TimeZoneNotFoundException) { }
+        return TimeZoneInfo.CreateCustomTimeZone("Lima", TimeSpan.FromHours(-5), "Lima", "Lima");
+    }
+
     // Extrae ID de cámara del patrón "CAM_MON_[ID]" en el cuerpo del email
     public static int ParseCameraId(string body)
     {
-        var m = System.Text.RegularExpressions.Regex.Match(body, @"CAM_MON_(\d+)");
+        var m = System.Text.RegularExpressions.Regex.Match(body, @"CAM_MON_(\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         return m.Success && int.TryParse(m.Groups[1].Value, out var n) ? n : 0;
     }
 
