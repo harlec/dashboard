@@ -5,7 +5,7 @@ import { api, type EquipoLive, type IncidenteItem, type IncidenteResumen, type S
 import { comunicacionesCampo, type ComunicacionesCampo as CampoDatos, type EstadoSos, type InventarioPunto } from '../api/campo'
 import { EquipoModal } from '../components/EquipoModal'
 import { MatrizEquipos } from '../components/MatrizEquipos'
-import { COLOR_ESTADO, ESTILO, type EstadoCuadro } from '../components/PanelCampo'
+import { ESTILO, type EstadoCuadro } from '../components/PanelCampo'
 import { SigmaTopologia } from '../components/SigmaTopologia'
 import { WallTopbar } from '../components/WallTopbar'
 import { useAlertSound } from '../hooks/useAlertSound'
@@ -249,8 +249,8 @@ function GrupoCampo({ titulo, nota, cuadros }: { titulo: string; nota: string; c
           const e = ESTILO[c.estado]
           return (
             <div key={c.clave} title={c.titulo} onClick={ev => { if (c.onClick) { ev.stopPropagation(); c.onClick() } }} className="noc-chip" style={{
-              height: 22, borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', minWidth: 0, overflow: 'hidden',
-              fontSize: 11.5, fontWeight: 700, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap',
+              height: 26, borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', minWidth: 0, overflow: 'hidden',
+              fontSize: 12.5, fontWeight: 700, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap',
               background: e.bg, color: e.fg, boxShadow: e.borde ? 'inset 0 0 0 1px rgb(var(--s3))' : e.sh,
               cursor: c.onClick ? 'pointer' : 'default',
               animation: c.estado === 'down' ? 'blinkDown 2s ease-in-out infinite' : undefined,
@@ -508,14 +508,14 @@ export function RedesComunicaciones() {
         </div>
 
         {/* ── Fila 1: conectividad de nodos · estaciones · postes SOS en campo ── */}
-        <div style={{ flex: '0 0 400px', minHeight: 0, display: 'grid', gridTemplateColumns: '1fr 1fr 1.15fr', gap: 12 }}>
+        <div style={{ flex: '0 0 400px', minHeight: 0, display: 'grid', gridTemplateColumns: '1.35fr 0.8fr 1.1fr', gap: 12 }}>
           <Card id="equipos" foco={foco} onFocus={onFocus} style={{ padding: '14px 18px' }}>
             <SigmaTopologia estaciones={estaciones} servicioChecks={checksServ} hud={hud} />
           </Card>
 
           <Card id="estaciones" foco={foco} onFocus={onFocus} style={{ padding: '14px 20px 12px', justifyContent: 'space-between' }}>
             <CardHeader title="Estaciones" right={<div style={{ fontSize: 14, fontWeight: 500, color: TEXTO.terciario }}>equipos · latencia · 30 d</div>} />
-            <div style={{ display: 'grid', gridTemplateColumns: '96px 1fr 70px 58px 62px', gap: '0 10px', fontSize: 12, fontWeight: 600, letterSpacing: '.1em', color: TEXTO.terciario, marginTop: 6 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '84px 1fr 58px 52px 54px', gap: '0 10px', fontSize: 12, fontWeight: 600, letterSpacing: '.1em', color: TEXTO.terciario, marginTop: 6 }}>
               <span>ESTACIÓN</span><span>EQUIPOS</span><span style={{ textAlign: 'right' }}>N.º</span><span style={{ textAlign: 'right' }}>LAT.</span><span style={{ textAlign: 'right' }}>30 D</span>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-around', flex: 1 }}>
@@ -525,7 +525,7 @@ export function RedesComunicaciones() {
                 const s30 = sla.get(est.nombre)
                 const completo = est.up === est.total
                 return (
-                  <div key={est.id} style={{ display: 'grid', gridTemplateColumns: '96px 1fr 70px 58px 62px', gap: '0 10px', alignItems: 'center' }}>
+                  <div key={est.id} style={{ display: 'grid', gridTemplateColumns: '84px 1fr 58px 52px 54px', gap: '0 10px', alignItems: 'center' }}>
                     <span style={{ fontSize: 16, fontWeight: 600, color: estColor(est.nombre) }}>{est.nombre}</span>
                     <BarTrack height={12}><div style={stripedFill(pct, completo ? SEM.ok : SEM.critico)} /></BarTrack>
                     <span style={{ textAlign: 'right', fontSize: 15, fontWeight: 600, fontVariantNumeric: 'tabular-nums', color: completo ? SEM.ok : SEM.critico }}>{est.up}/{est.total}</span>
@@ -553,15 +553,9 @@ export function RedesComunicaciones() {
           </Card>
 
           <Card id="campo" foco={foco} onFocus={onFocus} style={{ padding: '14px 18px 12px', gap: 8 }}>
-            <CardHeader title="Postes SOS en campo" right={<div style={{ fontSize: 13, fontWeight: 500, color: TEXTO.terciario }}>pasa el mouse para el detalle</div>} />
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
-              {([['Operativos', nSos('up'), 'up'], ['Sin comunicación', nSos('down'), 'down'], ['No confirmado', nSos('degraded'), 'degraded'], ['Por verificar', nSos('pending'), 'pending']] as const).map(([label, n, e]) => (
-                <div key={label} style={{ borderRadius: 10, padding: '5px 10px', background: `color-mix(in srgb, ${COLOR_ESTADO[e]} 10%, transparent)`, boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${COLOR_ESTADO[e]} 32%, transparent)` }}>
-                  <div style={{ fontSize: 12, fontWeight: 500, color: TEXTO.terciario }}>{label}</div>
-                  <div style={{ fontSize: 22, fontWeight: 300, lineHeight: 1.1, fontVariantNumeric: 'tabular-nums', color: COLOR_ESTADO[e] }}>{n}</div>
-                </div>
-              ))}
-            </div>
+            <CardHeader title="Postes SOS en campo" right={<div style={{ fontSize: 13, fontWeight: 500, color: TEXTO.terciario }}>
+              <span style={{ color: SEM.ok }}>{nSos('up')} operativos</span> · <span style={{ color: PANEL.rojo }}>{nSos('down')} sin comunicación</span> · <span style={{ color: SEM.warn }}>{nSos('degraded')} no confirmado</span>
+            </div>} />
             <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', flex: 1, gap: 6 }}>
               <GrupoCampo titulo="Postes SOS · módulo" nota={`${vivosSos}/${sos.length} contestan`} cuadros={chicosSos} />
               <GrupoCampo titulo="Cámaras SOS" nota={camSinDatos ? `sin correos desde ${campo?.ultimoCorreoCamaras ? new Date(campo.ultimoCorreoCamaras).toLocaleDateString('es-PE') : '—'}` : `${camUp}/${chicosCam.length} en línea`} cuadros={chicosCam} />
@@ -571,30 +565,9 @@ export function RedesComunicaciones() {
           </Card>
         </div>
 
-        {/* ── Fila 2: equipos en campo · alertas activas ── */}
-        <div style={{ flex: '1 1 auto', minHeight: 0, display: 'grid', gridTemplateColumns: '1fr 430px', gap: 12 }}>
-          <div style={{ minHeight: 0, overflow: 'hidden' }}>
-            <MatrizEquipos estaciones={estaciones} onEquipoClick={setEquipoSel} rowH={30} />
-          </div>
-
-          <Card id="alertas" foco={foco} onFocus={onFocus} style={{ padding: '14px 18px 12px' }}>
-            <CardHeader title="Alertas activas" right={<div style={{ fontSize: 13, fontWeight: 500, color: TEXTO.terciario }}>red · equipos · SOS</div>} />
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8, minHeight: 0, overflow: 'hidden' }}>
-              {alertas.length === 0
-                ? <div style={{ padding: '10px 12px', borderRadius: 10, background: 'light-dark(oklch(0.961 0.018 190), oklch(0.215 0.026 190))', fontSize: 15, color: SEM.ok }}>Sin alertas: red, equipos y postes operativos</div>
-                : alertas.slice(0, 7).map(a => (
-                  <div key={a.key} style={{ display: 'grid', gridTemplateColumns: '64px 1fr auto', gap: 10, alignItems: 'center', padding: '7px 10px', borderRadius: 10, background: 'light-dark(oklch(0.961 0.018 190), oklch(0.215 0.026 190))' }}>
-                    <span style={{ textAlign: 'center', padding: '2px 0', borderRadius: 6, fontSize: 11, fontWeight: 700, letterSpacing: '.08em', color: tagColor(a), boxShadow: `inset 0 0 0 1px ${tagColor(a)}` }}>{a.tag}</span>
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: 15, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.titulo}</div>
-                      <div style={{ fontSize: 13, color: TEXTO.terciario, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.detalle}</div>
-                    </div>
-                    <span style={{ fontSize: 15, fontWeight: 600, color: tagColor(a), whiteSpace: 'nowrap' }}>{a.min != null ? fmtDur(a.min) : ''}</span>
-                  </div>
-                ))}
-              {alertas.length > 7 && <div style={{ fontSize: 13, color: TEXTO.terciario, paddingLeft: 4 }}>+{alertas.length - 7} más</div>}
-            </div>
-          </Card>
+        {/* ── Fila 2: equipos en campo a todo el ancho (las alertas van en la franja de abajo) ── */}
+        <div style={{ flex: '1 1 auto', minHeight: 0, overflow: 'hidden' }}>
+          <MatrizEquipos estaciones={estaciones} onEquipoClick={setEquipoSel} rowH={30} />
         </div>
 
         {/* ── Feed de alertas (igual que el Panel de control) ── */}
