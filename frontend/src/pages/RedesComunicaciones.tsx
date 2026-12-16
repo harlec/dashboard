@@ -244,8 +244,9 @@ function GrupoCampo({ titulo, nota, cuadros }: { titulo: string; nota: string; c
         <span style={{ fontSize: 14, fontWeight: 600, letterSpacing: '.1em', textTransform: 'uppercase', color: TEXTO.primario }}>{titulo}</span>
         <span style={{ fontSize: 14, fontWeight: 500, color: TEXTO.primario }}>{nota}</span>
       </div>
-      {/* Mismo cuadrito que "Estaciones de peaje" (MatrizEquipos): alto 30, radio 8, letra 15 seminegrita */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(20, minmax(0, 1fr))', gap: 6 }}>
+      {/* Mismo cuadrito que "Estaciones de peaje" (MatrizEquipos): 34×30, separación 7, radio 8, letra 15 seminegrita.
+          Ancho fijo aunque la última fila quede a medias, para que ambos tableros se vean iguales. */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, 34px)', gap: 7 }}>
         {cuadros.map(c => {
           const e = ESTILO[c.estado]
           return (
