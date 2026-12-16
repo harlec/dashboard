@@ -75,11 +75,18 @@ public partial class CampoController(AppDbContext db, IConfiguration config) : C
             };
         }).ToList();
 
-        // Cámaras de los postes SOS: correo periódico por cámara (la hora del correo se guarda en UTC)
+        // Cámaras por correo (Gmail): según Admin → Configuración → Cámaras (Gmail) son de los postes de monitoreo
+        // (por defecto) o de los postes SOS. La hora del correo se guarda en UTC.
         var ahoraUtc = DateTime.UtcNow;
+        var grupoCamaras = (await db.Configuraciones.AsNoTracking().Where(c => c.Clave == "camaras_gmail_grupo").Select(c => c.Valor).FirstOrDefaultAsync())?.Trim().ToLowerInvariant();
+        var camarasDeSos = grupoCamaras == "sos";
+        var heartbeats = await db.CamarasHeartbeat.AsNoTracking().OrderBy(c => c.Camara).ToListAsync();
+        string EstadoCamara(int? min) => min is null || min > CamaraSinDatosHoras * 60 ? "sin_datos" : min <= CamaraOnlineMin ? "operativo" : "caido";
+        int? MinCorreo(int numero) => heartbeats.FirstOrDefault(h => h.Camara == numero)?.UltimoEmail is { } f ? (int)(ahoraUtc - f).TotalMinutes : null;
+        bool TieneCamara(int numero) => heartbeats.Any(h => h.Camara == numero);
         var numerosSos = postes.Select(p => p.Numero).ToHashSet();
-        var camaras = (await db.CamarasHeartbeat.AsNoTracking().OrderBy(c => c.Camara).ToListAsync())
-            .Where(c => numerosSos.Contains(c.Camara))
+        var camaras = heartbeats
+            .Where(c => camarasDeSos && numerosSos.Contains(c.Camara))
             .Select(c =>
             {
                 int? min = c.UltimoEmail is { } f ? (int)(ahoraUtc - f).TotalMinutes : null;
@@ -90,12 +97,22 @@ public partial class CampoController(AppDbContext db, IConfiguration config) : C
                     inventario = PuntoSos(c.Camara) is { } pt ? Inventario(pt) : null,
                 };
             }).ToList();
-        var ultimoCorreo = camaras.Count == 0 ? null : (await db.CamarasHeartbeat.AsNoTracking().MaxAsync(c => c.UltimoEmail));
+        var ultimoCorreo = heartbeats.Max(c => c.UltimoEmail);
 
         // Postes de monitoreo y puentes: del inventario, sin fuente de estado todavía
         static string EtiquetaPuente(string nombre) => nombre.StartsWith("CAM-PT-", StringComparison.OrdinalIgnoreCase) ? nombre[7..] : nombre;
         var monitoreo = puntos.Where(p => p.Categoria == "PMON").OrderBy(p => Numero(p.Nombre) ?? 999).ThenBy(p => p.Nombre)
-            .Select(p => new { numero = Numero(p.Nombre), etiqueta = Numero(p.Nombre)?.ToString("00") ?? p.Nombre, estado = "sin_monitoreo", inventario = Inventario(p) })
+            .Select(p =>
+            {
+                var n = Numero(p.Nombre);
+                var conCamara = !camarasDeSos && n is { } x && TieneCamara(x);
+                var min = conCamara ? MinCorreo(n!.Value) : null;
+                return new
+                {
+                    numero = n, etiqueta = n?.ToString("00") ?? p.Nombre,
+                    estado = conCamara ? EstadoCamara(min) : "sin_monitoreo", minSinCorreo = min, inventario = Inventario(p),
+                };
+            })
             .ToList();
         var puentes = puntos.Where(p => p.Categoria == "PTE").OrderBy(p => p.Nombre)
             .Select(p => new
@@ -109,13 +126,13 @@ public partial class CampoController(AppDbContext db, IConfiguration config) : C
         {
             ahora,
             sos,
-            camaras, ultimoCorreoCamaras = ultimoCorreo,
+            camaras, ultimoCorreoCamaras = ultimoCorreo, camarasDe = camarasDeSos ? "sos" : "monitoreo",
             monitoreo, puentes,
             fuentes = new
             {
                 sos = "SMS y llamadas de verificación",
-                camaras = "Correo periódico de cada cámara",
-                monitoreo = (string?)null,       // pendiente: otra aplicación por Gmail
+                camaras = camarasDeSos ? "Correo de cada cámara (Gmail)" : null,
+                monitoreo = camarasDeSos ? null : "Correo de cada cámara (Gmail)",
                 puentes = (string?)null,
             },
         });

@@ -1,4 +1,4 @@
-import { CheckIcon, PlayIcon, XMarkIcon, PaintBrushIcon, SignalIcon, BellIcon, ChartBarSquareIcon, EnvelopeIcon, SpeakerWaveIcon, PuzzlePieceIcon, EllipsisHorizontalIcon, PhoneArrowUpRightIcon } from '@heroicons/react/24/outline'
+import { CheckIcon, PlayIcon, XMarkIcon, PaintBrushIcon, SignalIcon, BellIcon, ChartBarSquareIcon, EnvelopeIcon, SpeakerWaveIcon, PuzzlePieceIcon, EllipsisHorizontalIcon, PhoneArrowUpRightIcon, VideoCameraIcon } from '@heroicons/react/24/outline'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Field, Input } from '../../components/admin/FormModal'
 import { PostesSosConfig } from '../../components/admin/PostesSosConfig'
@@ -34,6 +34,15 @@ const LABELS: Record<string, { label: string; desc: string; type?: string }> = {
   telegram_chat_id:   { label: 'Telegram Chat ID',   desc: 'ID del grupo/chat de Telegram donde se envían las alertas' },
   agente_servicios_permitidos: { label: 'Servicios reiniciables', desc: 'Nombres de servicio Windows separados por coma, permitidos para reinicio remoto' },
   agente_puerto:      { label: 'Puerto del agente',  desc: 'Puerto TCP donde escucha PulsovialAgent en cada vía' },
+  camaras_gmail_cuenta:        { label: '1. Cuenta de Gmail', desc: 'Correo que recibe los reportes periódicos de las cámaras (ej. postesreporte@gmail.com)' },
+  camaras_gmail_password:      { label: '2. Contraseña de aplicación', desc: 'Gmail no acepta la contraseña normal: crea una "contraseña de aplicación" (requiere verificación en dos pasos) y activa IMAP en la cuenta', type: 'password' },
+  camaras_gmail_grupo:         { label: '3. ¿De qué cámaras son?', desc: 'monitoreo = cámaras de los postes de monitoreo (CAM_MON_NN = poste MON NN) · sos = cámaras de los postes SOS' },
+  camaras_gmail_asunto:        { label: 'Asunto de los correos', desc: 'Solo se leen los correos cuyo asunto contiene este texto (por defecto Prueba_de_mantenimiento)' },
+  camaras_gmail_ids:           { label: 'Cámaras de esta cuenta', desc: 'Números de cámara a tomar, ej. 1-17 o 1-34,48. Vacío = todas las que lleguen' },
+  camaras_gmail_intervalo_min: { label: 'Cada cuántos minutos revisar', desc: 'Minutos entre lecturas del correo (por defecto 15)' },
+  camaras_gmail_cuenta2:       { label: 'Segunda cuenta (opcional)', desc: 'Otra cuenta de Gmail si las cámaras están repartidas en dos correos' },
+  camaras_gmail_password2:     { label: 'Contraseña de aplicación de la segunda cuenta', desc: 'Contraseña de aplicación de la segunda cuenta', type: 'password' },
+  camaras_gmail_ids2:          { label: 'Cámaras de la segunda cuenta', desc: 'Números de cámara de la segunda cuenta. Vacío = todas' },
   consolidado_conn:  { label: 'Consolidado (OCR/Discrepancias) — Cadena de conexión', desc: 'Cadena de conexión SQL Server a la base externa "Consolidado" usada por OCR Placas y Discrepancias. Ej: Server=host,1433;Database=nombre;User Id=usuario;Password=clave;TrustServerCertificate=True', type: 'password' },
 }
 
@@ -58,6 +67,8 @@ export function AdminConfiguracion() {
   const [saved,   setSaved]   = useState<Record<string, boolean>>({})
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null)
+  const [testingCam, setTestingCam] = useState(false)
+  const [testCamResult, setTestCamResult] = useState<{ ok: boolean; message: string } | null>(null)
   const [testingReporte, setTestingReporte] = useState(false)
   const [testReporteResult, setTestReporteResult] = useState<{ ok: boolean; message: string } | null>(null)
   const [testingReporteDisc, setTestingReporteDisc] = useState(false)
@@ -229,6 +240,20 @@ export function AdminConfiguracion() {
       setTestResult({ ok: false, message: 'No se pudo contactar al servidor.' })
     } finally {
       setTesting(false)
+    }
+  }
+
+  const testCamaras = async () => {
+    setTestingCam(true)
+    setTestCamResult(null)
+    try {
+      const r = await fetch('/api/camaras/probar', { method: 'POST', credentials: 'include' })
+      const data = await r.json().catch(() => ({}))
+      setTestCamResult({ ok: r.ok, message: data.message ?? (r.ok ? 'Conexión correcta.' : 'No se pudo conectar.') })
+    } catch {
+      setTestCamResult({ ok: false, message: 'No se pudo contactar al servidor.' })
+    } finally {
+      setTestingCam(false)
     }
   }
 
@@ -512,6 +537,12 @@ export function AdminConfiguracion() {
       })}
     </>) },
     { id: 'postes-sos', label: 'Postes SOS', Icon: PhoneArrowUpRightIcon, claves: [], contenido: () => <PostesSosConfig /> },
+    { id: 'camaras', label: 'Cámaras (Gmail)', Icon: VideoCameraIcon,
+      claves: ['camaras_gmail_cuenta', 'camaras_gmail_password', 'camaras_gmail_grupo', 'camaras_gmail_asunto', 'camaras_gmail_ids',
+        'camaras_gmail_intervalo_min', 'camaras_gmail_cuenta2', 'camaras_gmail_password2', 'camaras_gmail_ids2'],
+      contenido: () => prueba('camaras_gmail_cuenta', 'Probar conexión',
+        'Guarda la cuenta y la contraseña de aplicación primero. Entra a Gmail, busca los correos de las últimas 25 h y dice de qué cámaras llegaron. La lectura automática toma los cambios en su siguiente ciclo.',
+        'Probar conexión', 'Conectando…', testingCam, testCamaras, testCamResult) },
     { id: 'integraciones', label: 'Integraciones', Icon: PuzzlePieceIcon, claves: ['consolidado_conn'] },
   ]
 

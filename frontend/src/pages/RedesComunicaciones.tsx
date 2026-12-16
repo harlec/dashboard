@@ -375,7 +375,14 @@ export function RedesComunicaciones() {
     onClick: () => navigate('/postes-sos'),
   }))
   const camaras = campo?.camaras ?? []
-  const chicosCam: Chico[] = camaras.map(c => ({
+  const camarasDeMonitoreo = campo?.camarasDe !== 'sos'
+  const chicosCam: Chico[] = camarasDeMonitoreo
+    // Las cámaras por correo son de los postes de monitoreo: las de los postes SOS aún no tienen fuente
+    ? sos.map(p => ({
+        clave: `c${p.numero}`, txt: p.etiqueta, estado: 'na' as EstadoCuadro,
+        titulo: [`Cámara del poste SOS ${p.etiqueta}: sin monitoreo todavía`, ...infoPunto(p.inventario)].join('\n'),
+      }))
+    : camaras.map(c => ({
     clave: `c${c.numero}`, txt: c.etiqueta, estado: c.estado === 'operativo' ? 'up' : c.estado === 'caido' ? 'down' : 'na',
     titulo: [`Cámara del poste SOS ${c.etiqueta}: ${c.estado === 'operativo' ? 'en línea' : c.estado === 'caido' ? 'sin correo reciente' : 'sin datos'}`,
       `Último correo: ${c.minSinCorreo == null ? 'nunca' : `hace ${corto(c.minSinCorreo)}`}`, ...infoPunto(c.inventario)].join('\n'),
@@ -386,10 +393,24 @@ export function RedesComunicaciones() {
       clave: `${prefijo}${p.etiqueta}`, txt: txt(p.etiqueta, i), estado: 'na' as EstadoCuadro,
       titulo: [`${nombre(p.etiqueta)}: sin monitoreo todavía`, ...infoPunto(p.inventario)].join('\n'), onClick: aInventario(p.inventario),
     }))
-  const chicosMon = sinFuente(campo?.monitoreo ?? [], 'm', e => `Poste de monitoreo ${e}`, e => e)
+  // Postes de monitoreo: con estado si tienen cámara reportando por correo; si no, sin monitoreo
+  const chicosMon: Chico[] = (campo?.monitoreo ?? []).map(p => p.estado === 'sin_monitoreo'
+    ? sinFuente([p], 'm', e => `Poste de monitoreo ${e}`, e => e)[0]
+    : {
+        clave: `m${p.etiqueta}`, txt: p.etiqueta, estado: p.estado === 'operativo' ? 'up' : p.estado === 'caido' ? 'down' : 'na',
+        titulo: [`Poste de monitoreo ${p.etiqueta}: cámara ${p.estado === 'operativo' ? 'en línea' : p.estado === 'caido' ? 'sin correo reciente' : 'sin datos'}`,
+          `Último correo: ${p.minSinCorreo == null ? 'nunca' : `hace ${corto(p.minSinCorreo)}`}`, ...infoPunto(p.inventario)].join('\n'),
+        onClick: aInventario(p.inventario),
+      })
+  const monConFuente = (campo?.monitoreo ?? []).filter(p => p.estado !== 'sin_monitoreo')
+  const monUp = chicosMon.filter(c => c.estado === 'up').length
+  const fechaCorreo = campo?.ultimoCorreoCamaras ? new Date(campo.ultimoCorreoCamaras).toLocaleDateString('es-PE') : '—'
+  const notaMon = monConFuente.length === 0 ? `${chicosMon.length} · monitoreo pendiente`
+    : monConFuente.every(p => p.estado === 'sin_datos') ? `cámaras sin correos desde ${fechaCorreo}`
+    : `${monUp}/${chicosMon.length} cámaras en línea`
   const chicosPte = sinFuente(campo?.puentes ?? [], 'p', e => `Puente ${e}`, (_, i) => String(i + 1).padStart(2, '0'))
   const camUp = chicosCam.filter(c => c.estado === 'up').length
-  const camSinDatos = chicosCam.length > 0 && chicosCam.every(c => c.estado === 'na')
+  const camSinDatos = !camarasDeMonitoreo && chicosCam.length > 0 && chicosCam.every(c => c.estado === 'na')
 
   // ── Alertas activas: postes SOS, equipos y red ──
   const alertas = useMemo<AlertaActiva[]>(() => {
@@ -567,8 +588,8 @@ export function RedesComunicaciones() {
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', flex: 1, gap: 4, minHeight: 0 }}>
               <GrupoCampo titulo="Postes SOS · módulo" nota={`${vivosSos}/${sos.length} contestan`} cuadros={chicosSos} />
-              <GrupoCampo titulo="Cámaras SOS" nota={camSinDatos ? `sin correos desde ${campo?.ultimoCorreoCamaras ? new Date(campo.ultimoCorreoCamaras).toLocaleDateString('es-PE') : '—'}` : `${camUp}/${chicosCam.length} en línea`} cuadros={chicosCam} />
-              <GrupoCampo titulo="Postes de monitoreo" nota={`${chicosMon.length} · monitoreo pendiente`} cuadros={chicosMon} />
+              <GrupoCampo titulo="Cámaras SOS" nota={camarasDeMonitoreo ? `${chicosCam.length} · monitoreo pendiente` : camSinDatos ? `sin correos desde ${fechaCorreo}` : `${camUp}/${chicosCam.length} en línea`} cuadros={chicosCam} />
+              <GrupoCampo titulo="Postes de monitoreo" nota={notaMon} cuadros={chicosMon} />
               <GrupoCampo titulo="Puentes" nota={`${chicosPte.length} · monitoreo pendiente`} cuadros={chicosPte} />
             </div>
           </Card>
