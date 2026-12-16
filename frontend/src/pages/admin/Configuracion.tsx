@@ -38,7 +38,7 @@ const LABELS: Record<string, { label: string; desc: string; type?: string }> = {
   camaras_gmail_password:      { label: '2. Contraseña de aplicación', desc: 'Gmail no acepta la contraseña normal: crea una "contraseña de aplicación" (requiere verificación en dos pasos) y activa IMAP en la cuenta', type: 'password' },
   camaras_gmail_grupo:         { label: '3. ¿De qué cámaras son?', desc: 'monitoreo = cámaras de los postes de monitoreo (CAM_MON_NN = poste MON NN) · sos = cámaras de los postes SOS' },
   camaras_gmail_asunto:        { label: 'Asunto de los correos', desc: 'Solo se leen los correos cuyo asunto contiene este texto (por defecto Prueba_de_mantenimiento)' },
-  camaras_gmail_ids:           { label: 'Cámaras de esta cuenta', desc: 'Números de cámara a tomar. En el sistema anterior: cuenta 1 = 1-17 y cuenta 2 = 18-37,48,49. Vacío = todas las que lleguen' },
+  camaras_gmail_ids:           { label: 'Cámaras de esta cuenta', desc: 'Números de cámara a tomar de esta cuenta, ej. 1-17 o 5,8,12. Vacío = todas las que lleguen (recomendado)' },
   camaras_gmail_intervalo_min: { label: 'Cada cuántos minutos revisar', desc: 'Minutos entre lecturas del correo (por defecto 15)' },
   camaras_gmail_cuenta2:       { label: 'Segunda cuenta', desc: 'Las cámaras están repartidas en dos correos (Gmail limita lo que recibe cada cuenta): aquí va el segundo' },
   camaras_gmail_password2:     { label: 'Contraseña de aplicación de la segunda cuenta', desc: 'Contraseña de aplicación de la segunda cuenta', type: 'password' },
