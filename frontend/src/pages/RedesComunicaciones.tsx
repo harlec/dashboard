@@ -240,17 +240,18 @@ interface Chico { clave: string; txt: string; estado: EstadoCuadro; titulo: stri
 function GrupoCampo({ titulo, nota, cuadros }: { titulo: string; nota: string; cuadros: Chico[] }) {
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 4 }}>
-        <span style={{ fontSize: 13, fontWeight: 600, letterSpacing: '.1em', textTransform: 'uppercase', color: TEXTO.terciario }}>{titulo}</span>
-        <span style={{ fontSize: 13, fontWeight: 500, color: TEXTO.terciario }}>{nota}</span>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 3 }}>
+        <span style={{ fontSize: 14, fontWeight: 600, letterSpacing: '.1em', textTransform: 'uppercase', color: TEXTO.primario }}>{titulo}</span>
+        <span style={{ fontSize: 14, fontWeight: 500, color: TEXTO.primario }}>{nota}</span>
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(20, minmax(0, 1fr))', gap: 4 }}>
+      {/* Mismo cuadrito que "Estaciones de peaje" (MatrizEquipos): alto 30, radio 8, letra 15 seminegrita */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(20, minmax(0, 1fr))', gap: 6 }}>
         {cuadros.map(c => {
           const e = ESTILO[c.estado]
           return (
             <div key={c.clave} title={c.titulo} onClick={ev => { if (c.onClick) { ev.stopPropagation(); c.onClick() } }} className="noc-chip" style={{
-              height: 26, borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', minWidth: 0, overflow: 'hidden',
-              fontSize: 12.5, fontWeight: 700, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap',
+              height: 30, boxSizing: 'border-box', borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', minWidth: 0, overflow: 'hidden',
+              fontSize: 15, fontWeight: 600, letterSpacing: '0.01em', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap',
               background: e.bg, color: e.fg, boxShadow: e.borde ? 'inset 0 0 0 1px rgb(var(--s3))' : e.sh,
               cursor: c.onClick ? 'pointer' : 'default',
               animation: c.estado === 'down' ? 'blinkDown 2s ease-in-out infinite' : undefined,
@@ -511,7 +512,7 @@ export function RedesComunicaciones() {
         </div>
 
         {/* ── Fila 1: conectividad de nodos · estaciones · postes SOS en campo ── */}
-        <div style={{ flex: '0 0 400px', minHeight: 0, display: 'grid', gridTemplateColumns: MOSTRAR_ESTACIONES ? '1.35fr 0.8fr 1.1fr' : '1fr 1.2fr', gap: 12 }}>
+        <div style={{ flex: '0 0 420px', minHeight: 0, display: 'grid', gridTemplateColumns: MOSTRAR_ESTACIONES ? '1.35fr 0.8fr 1.1fr' : '1fr 1.2fr', gap: 12 }}>
           <Card id="equipos" foco={foco} onFocus={onFocus} style={{ padding: '14px 18px' }}>
             <SigmaTopologia estaciones={estaciones} servicioChecks={checksServ} hud={hud} />
           </Card>
@@ -555,7 +556,7 @@ export function RedesComunicaciones() {
             </div>
           </Card>}
 
-          <Card id="campo" foco={foco} onFocus={onFocus} style={{ padding: '14px 18px 12px', gap: 8 }}>
+          <Card id="campo" foco={foco} onFocus={onFocus} style={{ padding: '12px 18px 10px', gap: 6 }}>
             {/* Mismo estilo de título que "Conectividad de nodos" (SigmaTopologia) */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flex: '0 0 auto' }}>
               <div style={{ fontSize: 17, fontWeight: 600, letterSpacing: '.14em', textTransform: 'uppercase', color: PANEL.acento }}>Postes en campo</div>
@@ -563,7 +564,7 @@ export function RedesComunicaciones() {
               <span style={{ color: SEM.ok }}>{nSos('up')} operativos</span> · <span style={{ color: PANEL.rojo }}>{nSos('down')} sin comunicación</span> · <span style={{ color: SEM.warn }}>{nSos('degraded')} no confirmado</span>
               </div>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', flex: 1, gap: 6 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', flex: 1, gap: 4, minHeight: 0 }}>
               <GrupoCampo titulo="Postes SOS · módulo" nota={`${vivosSos}/${sos.length} contestan`} cuadros={chicosSos} />
               <GrupoCampo titulo="Cámaras SOS" nota={camSinDatos ? `sin correos desde ${campo?.ultimoCorreoCamaras ? new Date(campo.ultimoCorreoCamaras).toLocaleDateString('es-PE') : '—'}` : `${camUp}/${chicosCam.length} en línea`} cuadros={chicosCam} />
               <GrupoCampo titulo="Postes de monitoreo" nota={`${chicosMon.length} · monitoreo pendiente`} cuadros={chicosMon} />
