@@ -9,7 +9,7 @@ const VERDE = '#72BF44', MUSGO = '#0DB14B', NARANJA = '#F99B1C'
 export type EstadoCuadro = 'up' | 'degraded' | 'down' | 'pending' | 'na'
 interface Estilo { bg: string; fg: string; sh: string; borde?: boolean }
 // Mismos colores que los cuadritos de "Equipos en campo" del Muro NOC (NocMuro.tsx)
-const ESTILO: Record<EstadoCuadro, Estilo> = {
+export const ESTILO: Record<EstadoCuadro, Estilo> = {
   up: { bg: `linear-gradient(180deg, ${VERDE}, ${MUSGO})`, fg: 'light-dark(oklch(0.942 0.045 147), #0B2E12)', sh: `0 0 14px ${VERDE}59, inset 0 1px 0 rgb(var(--ov) / 0.30)` },
   degraded: { bg: `linear-gradient(180deg, light-dark(oklch(0.485 0.139 75), #FCC067), ${NARANJA})`, fg: 'light-dark(oklch(0.938 0.039 67), #3A2205)', sh: `0 0 18px ${NARANJA}6B, inset 0 1px 0 rgb(var(--ov) / 0.35)` },
   down: {

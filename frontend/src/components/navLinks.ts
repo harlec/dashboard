@@ -14,6 +14,7 @@ export const esGrupo = (e: NavEntrada): e is NavGrupo => 'hijos' in e
 // Oficios: oculto del menú mientras se termina de probar.
 const NAV: NavEntrada[] = [
   { to: '/', label: 'Panel de control', Icon: Squares2X2Icon },
+  { to: '/redes', label: 'Redes y comunicaciones', Icon: SignalIcon },
   { label: 'Operación', Icon: WrenchScrewdriverIcon, hijos: [
     { to: '/vias',          label: 'Vías',          Icon: MapIcon },
     { to: '/transitos',     label: 'Tránsitos',     Icon: TruckIcon },
@@ -21,7 +22,6 @@ const NAV: NavEntrada[] = [
     { to: '/ocr',           label: 'OCR Placas',    Icon: ViewfinderCircleIcon },
     { to: '/red',           label: 'Red',           Icon: GlobeAltIcon },
     { to: '/postes-sos',     label: 'Postes SOS',    Icon: PhoneArrowUpRightIcon },
-    { to: '/comunicaciones-campo', label: 'Comunicaciones de campo', Icon: SignalIcon },
   ] },
   { label: 'Incidencias', Icon: ShieldExclamationIcon, hijos: [
     { to: '/incidentes', label: 'Incidentes',  Icon: ExclamationTriangleIcon },
