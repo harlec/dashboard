@@ -23,6 +23,8 @@ public partial class CampoController(AppDbContext db, IConfiguration config) : C
     const int CamaraSinDatosHoras = 24;      // más que esto sin correo: la fuente no está informando
 
     [GeneratedRegex(@"(\d{1,4})\s*$")] private static partial Regex RxNumeroFinal();
+    [GeneratedRegex(@"^\s*(pte\.?|puente)\s+", RegexOptions.IgnoreCase)] private static partial Regex RxPrefijoPuente();
+    [GeneratedRegex(@"CAM-PT-([A-Za-z]{2})-", RegexOptions.IgnoreCase)] private static partial Regex RxAbrevPuente();
 
     record Punto(int Id, string Codigo, string Nombre, string? Zona, string Categoria);
     record Equipo(int Id, string Codigo, string Nombre, int? InstaladoEnId, string Categoria, string? Marca);
@@ -114,11 +116,37 @@ public partial class CampoController(AppDbContext db, IConfiguration config) : C
                 };
             })
             .ToList();
+        // Puentes: cada cámara manda "PTE_CARRIZAL_01"; se empareja con CAM-PT-CA-01 (Pte. Carrizal) por nombre del
+        // puente (o su abreviatura de 2 letras, o el inicio del nombre) y el número de cámara.
+        var hbPuentes = await db.CamarasPuentesHeartbeat.AsNoTracking().ToListAsync();
+        CamaraPuenteHeartbeat? CorreoPuente(Punto p)
+        {
+            var n = Numero(p.Nombre);
+            if (n is null) return null;
+            var nombre = CamaraWorkerService.SoloLetras(RxPrefijoPuente().Replace((p.Zona ?? "").Split(" · ")[0], ""));
+            var abrev = RxAbrevPuente().Match(p.Nombre) is { Success: true } a ? a.Groups[1].Value.ToUpperInvariant() : null;
+            return hbPuentes
+                .Where(h =>
+                {
+                    var i = h.Codigo.LastIndexOf('_');
+                    if (i <= 0 || !int.TryParse(h.Codigo[(i + 1)..], out var hn) || hn != n) return false;
+                    var hNombre = h.Codigo[..i];
+                    return hNombre == nombre || hNombre == abrev
+                        || (nombre.Length > 0 && hNombre.Length >= 4 && (nombre.StartsWith(hNombre) || hNombre.StartsWith(nombre)));
+                })
+                .MaxBy(h => h.UltimoEmail);
+        }
         var puentes = puntos.Where(p => p.Categoria == "PTE").OrderBy(p => p.Nombre)
-            .Select(p => new
+            .Select(p =>
             {
-                numero = (int?)null, etiqueta = EtiquetaPuente(p.Nombre), estado = "sin_monitoreo",
-                puente = p.Zona?.Split(" · ")[0], inventario = Inventario(p),
+                var h = CorreoPuente(p);
+                int? min = h?.UltimoEmail is { } f ? (int)(ahoraUtc - f).TotalMinutes : null;
+                return new
+                {
+                    numero = (int?)null, etiqueta = EtiquetaPuente(p.Nombre), estado = h is null ? "sin_monitoreo" : EstadoCamara(min),
+                    minSinCorreo = min, codigoCorreo = h is null ? null : "PTE_" + h.Codigo,
+                    puente = p.Zona?.Split(" · ")[0], inventario = Inventario(p),
+                };
             })
             .ToList();
 
@@ -133,8 +161,9 @@ public partial class CampoController(AppDbContext db, IConfiguration config) : C
                 sos = "SMS y llamadas de verificación",
                 camaras = camarasDeSos ? "Correo de cada cámara (Gmail)" : null,
                 monitoreo = camarasDeSos ? null : "Correo de cada cámara (Gmail)",
-                puentes = (string?)null,
+                puentes = hbPuentes.Count > 0 ? "Correo de cada cámara (Gmail)" : null,
             },
+            ultimoCorreoPuentes = hbPuentes.Max(h => h.UltimoEmail),
         });
     }
 }

@@ -20,11 +20,12 @@ public class CamaraWorkerService(
     IConfiguration config,
     ILogger<CamaraWorkerService> log) : BackgroundService
 {
-    public record Cuenta(string Email, string Password, HashSet<int> Ids);
+    // Grupo: "monitoreo" (correos con CAM_MON_NN) o "puentes" (correos con PTE_NOMBRE_NN, ej. PTE_CARRIZAL_01)
+    public record Cuenta(string Email, string Password, HashSet<int> Ids, string Grupo, string Asunto);
 
     // Último correo ya procesado por cuenta: cada ciclo solo lee los nuevos (al reiniciar se relee el día completo)
     readonly Dictionary<string, uint> ultimoUid = new(StringComparer.OrdinalIgnoreCase);
-    public record Ajustes(List<Cuenta> Cuentas, string Asunto, int IntervaloMin, string Host, int Puerto);
+    public record Ajustes(List<Cuenta> Cuentas, int IntervaloMin, string Host, int Puerto);
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
@@ -49,23 +50,28 @@ public class CamaraWorkerService(
     // Configuración desde Admin (tabla de configuración), con el .env y appsettings como respaldo
     public static async Task<Ajustes> LeerAjustesAsync(AppDbContext db, IConfiguration config)
     {
-        var cfg = await db.Configuraciones.AsNoTracking().Where(c => c.Clave.StartsWith("camaras_gmail_"))
+        var cfg = await db.Configuraciones.AsNoTracking().Where(c => c.Clave.StartsWith("camaras_gmail_") || c.Clave.StartsWith("camaras_puentes_"))
             .ToDictionaryAsync(c => c.Clave, c => c.Valor);
         string Val(string clave, string? respaldo) => cfg.TryGetValue(clave, out var v) && !string.IsNullOrWhiteSpace(v) ? v.Trim() : (respaldo ?? "").Trim();
 
+        var asunto = Val("camaras_gmail_asunto", config["Camera:Subject"] ?? "Prueba_de_mantenimiento");
+        var asuntoPuentes = Val("camaras_puentes_asunto", asunto);
         var cuentas = new List<Cuenta>();
-        void Agregar(string email, string pass, string ids)
+        void Agregar(string email, string pass, string ids, string grupo, string asu)
         {
-            if (email != "" && pass != "") cuentas.Add(new Cuenta(email, pass, ParseIds(ids)));
+            // La misma cuenta no se lee dos veces (cada correo ya se revisa para monitoreo y para puentes)
+            if (email != "" && pass != "" && !cuentas.Any(c => c.Email.Equals(email, StringComparison.OrdinalIgnoreCase)))
+                cuentas.Add(new Cuenta(email, pass, ParseIds(ids), grupo, asu));
         }
         Agregar(Val("camaras_gmail_cuenta", Environment.GetEnvironmentVariable("CAM_EMAIL")),
                 Val("camaras_gmail_password", Environment.GetEnvironmentVariable("CAM_PASSWORD")),
-                Val("camaras_gmail_ids", cfg.ContainsKey("camaras_gmail_cuenta") ? "" : config["Camera:Account1Ids"]));
+                Val("camaras_gmail_ids", cfg.ContainsKey("camaras_gmail_cuenta") ? "" : config["Camera:Account1Ids"]), "monitoreo", asunto);
         Agregar(Val("camaras_gmail_cuenta2", Environment.GetEnvironmentVariable("CAM_EMAIL2")),
                 Val("camaras_gmail_password2", Environment.GetEnvironmentVariable("CAM_PASSWORD2")),
-                Val("camaras_gmail_ids2", cfg.ContainsKey("camaras_gmail_cuenta2") ? "" : config["Camera:Account2Ids"]));
+                Val("camaras_gmail_ids2", cfg.ContainsKey("camaras_gmail_cuenta2") ? "" : config["Camera:Account2Ids"]), "monitoreo", asunto);
+        Agregar(Val("camaras_puentes_cuenta", null), Val("camaras_puentes_password", null), "", "puentes", asuntoPuentes);
+        Agregar(Val("camaras_puentes_cuenta2", null), Val("camaras_puentes_password2", null), "", "puentes", asuntoPuentes);
         return new Ajustes(cuentas,
-            Val("camaras_gmail_asunto", config["Camera:Subject"] ?? "Prueba_de_mantenimiento"),
             int.TryParse(Val("camaras_gmail_intervalo_min", null), out var m) ? m : config.GetValue("Camera:IntervalMinutes", 15),
             config["Camera:ImapHost"] ?? "imap.gmail.com", config.GetValue("Camera:ImapPort", 993));
     }
@@ -79,18 +85,24 @@ public class CamaraWorkerService(
             await client.ConnectAsync(a.Host, a.Puerto, MailKit.Security.SecureSocketOptions.SslOnConnect, ct);
             await client.AuthenticateAsync(c.Email, c.Password, ct);
             await client.Inbox.OpenAsync(FolderAccess.ReadOnly, ct);
-            var uids = await client.Inbox.SearchAsync(SearchQuery.And(SearchQuery.DeliveredAfter(DateTime.UtcNow.AddHours(-25)), SearchQuery.SubjectContains(a.Asunto)), ct);
-            var camaras = new SortedSet<int>();
+            var uids = await client.Inbox.SearchAsync(SearchQuery.And(SearchQuery.DeliveredAfter(DateTime.UtcNow.AddHours(-25)), SearchQuery.SubjectContains(c.Asunto)), ct);
+            var camaras = new SortedSet<string>();
+            var muestra = 0;
             foreach (var uid in uids.TakeLast(60))   // los últimos 60 bastan para ver qué cámaras reportan, y responde rápido
             {
                 var msg = await client.Inbox.GetMessageAsync(uid, ct);
-                var id = ParseCameraId(TextoCompleto(msg));
-                if (id > 0) camaras.Add(id);
+                var texto = TextoCompleto(msg);
+                muestra++;
+                if (c.Grupo == "puentes") { if (ParsePuente(texto) is { } p) camaras.Add($"PTE_{p}"); }
+                else if (ParseCameraId(texto) is > 0 and var id) camaras.Add(id.ToString("00"));
             }
             await client.DisconnectAsync(true, ct);
+            var formato = c.Grupo == "puentes" ? "PTE_NOMBRE_NN (ej. PTE_CARRIZAL_01)" : "CAM_MON_NN";
             return (true, uids.Count == 0
-                ? $"{c.Email}: conexión correcta, pero no hay correos con asunto “{a.Asunto}” en las últimas 25 h."
-                : $"{c.Email}: conexión correcta. {uids.Count} correo(s) desde ayer; en los últimos {Math.Min(60, uids.Count)} reportan {camaras.Count} cámara(s): {string.Join(", ", camaras)}.");
+                ? $"{c.Email}: conexión correcta, pero no hay correos con asunto “{c.Asunto}” en las últimas 25 h."
+                : camaras.Count == 0
+                ? $"{c.Email}: conexión correcta. {uids.Count} correo(s) desde ayer, pero ninguno trae el código {formato}."
+                : $"{c.Email}: conexión correcta. {uids.Count} correo(s) desde ayer; en los últimos {muestra} reportan {camaras.Count} cámara(s): {string.Join(", ", camaras)}.");
         }
         catch (MailKit.Security.AuthenticationException)
         {
@@ -113,7 +125,7 @@ public class CamaraWorkerService(
             var inbox = client.Inbox;
             await inbox.OpenAsync(FolderAccess.ReadOnly, ct);
             var since = DateTime.UtcNow.AddHours(-25);
-            var results = await inbox.SearchAsync(SearchQuery.And(SearchQuery.DeliveredAfter(since), SearchQuery.SubjectContains(a.Asunto)), ct);
+            var results = await inbox.SearchAsync(SearchQuery.And(SearchQuery.DeliveredAfter(since), SearchQuery.SubjectContains(c.Asunto)), ct);
             var desde = ultimoUid.GetValueOrDefault(c.Email);
             var nuevos = results.Where(u => u.Id > desde).ToList();
             if (nuevos.Count > 0) ultimoUid[c.Email] = nuevos.Max(u => u.Id);
@@ -124,11 +136,28 @@ public class CamaraWorkerService(
                 if (ct.IsCancellationRequested) break;
                 var msg = await inbox.GetMessageAsync(uid, ct);
                 var texto = TextoCompleto(msg);
+                var fecha = FechaEvento(texto, msg.Date.UtcDateTime);
+
+                // Cámara de puente (PTE_CARRIZAL_01): se guarda por su código
+                if (ParsePuente(texto) is { } pte)
+                {
+                    var hp = await db.CamarasPuentesHeartbeat.FirstOrDefaultAsync(x => x.Codigo == pte, ct);
+                    if (hp is null) { hp = new CamaraPuenteHeartbeat { Codigo = pte }; db.CamarasPuentesHeartbeat.Add(hp); }
+                    if (hp.UltimoEmail is null || fecha > hp.UltimoEmail)
+                    {
+                        hp.UltimoEmail = fecha;
+                        hp.Asunto = Recortar(msg.Subject, 255);
+                        hp.Remitente = Recortar(msg.From.ToString(), 150);
+                    }
+                    hp.Actualizado = DateTime.UtcNow;
+                    await db.SaveChangesAsync(ct);
+                    continue;
+                }
+
                 var camId = ParseCameraId(texto);
                 // Sin lista de cámaras configurada se aceptan todas
                 if (camId is <= 0 or > 255 || (c.Ids.Count > 0 && !c.Ids.Contains(camId))) continue;
 
-                var fecha = FechaEvento(texto, msg.Date.UtcDateTime);
                 var row = await db.CamarasHeartbeat.FirstOrDefaultAsync(x => x.Camara == camId, ct);
                 if (row is null)
                 {
@@ -204,6 +233,32 @@ public class CamaraWorkerService(
         var m = System.Text.RegularExpressions.Regex.Match(body, @"CAM_MON_(\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         return m.Success && int.TryParse(m.Groups[1].Value, out var n) ? n : 0;
     }
+
+    // Código de cámara de puente: "PTE_CARRIZAL_01" (también PTE-RIO-SECO-02 o "PTE Chao 01") → "CARRIZAL_01".
+    // El nombre queda en mayúsculas, sin tildes ni separadores (RIO_SECO → RIOSECO), y el número con dos cifras.
+    static readonly System.Text.RegularExpressions.Regex RxPuente = new(
+        @"(?<![A-Za-z0-9])PTE[_\- ]+([A-Za-zÀ-ÿ]+(?:[_\- ][A-Za-zÀ-ÿ]+)*)[_\- ]*(\d{1,2})(?!\d)",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    public static string? ParsePuente(string texto)
+    {
+        var m = RxPuente.Match(texto);
+        if (!m.Success) return null;
+        var nombre = SoloLetras(m.Groups[1].Value);
+        var n = int.Parse(m.Groups[2].Value);
+        return nombre.Length >= 2 && n is >= 1 and <= 99 ? $"{nombre}_{n:00}" : null;
+    }
+
+    // Mayúsculas, sin tildes y solo letras: "Huamanzaña" → "HUAMANZANA", "Rio Seco" → "RIOSECO"
+    public static string SoloLetras(string s)
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (var ch in s.Normalize(System.Text.NormalizationForm.FormD))
+            if (ch is >= 'a' and <= 'z' or >= 'A' and <= 'Z') sb.Append(char.ToUpperInvariant(ch));
+        return sb.ToString();
+    }
+
+    static string? Recortar(string? s, int max) => s is null || s.Length <= max ? s : s[..max];
 
     public static HashSet<int> ParseIds(string? spec)
     {

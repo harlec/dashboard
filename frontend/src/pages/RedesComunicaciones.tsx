@@ -252,7 +252,8 @@ function GrupoCampo({ titulo, nota, cuadros }: { titulo: string; nota: string; c
           return (
             <div key={c.clave} title={c.titulo} onClick={ev => { if (c.onClick) { ev.stopPropagation(); c.onClick() } }} className="noc-chip" style={{
               height: 30, boxSizing: 'border-box', borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', minWidth: 0, overflow: 'hidden',
-              fontSize: 15, fontWeight: 600, letterSpacing: '0.01em', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap',
+              // Textos largos (puentes: CA-1, HB-5) con letra más chica para no ensanchar el cuadrito
+              fontSize: c.txt.length > 3 ? 11 : 15, fontWeight: 600, letterSpacing: c.txt.length > 3 ? '-0.02em' : '0.01em', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap',
               background: e.bg, color: e.fg, boxShadow: e.borde ? 'inset 0 0 0 1px rgb(var(--s3))' : e.sh,
               cursor: c.onClick ? 'pointer' : 'default',
               animation: c.estado === 'down' ? 'blinkDown 2s ease-in-out infinite' : undefined,
@@ -408,7 +409,24 @@ export function RedesComunicaciones() {
   const notaMon = monConFuente.length === 0 ? `${chicosMon.length} · monitoreo pendiente`
     : monConFuente.every(p => p.estado === 'sin_datos') ? `cámaras sin correos desde ${fechaCorreo}`
     : `${monUp}/${chicosMon.length} cámaras en línea`
-  const chicosPte = sinFuente(campo?.puentes ?? [], 'p', e => `Puente ${e}`, (_, i) => String(i + 1).padStart(2, '0'))
+  // Puentes: con estado si su cámara manda correo (PTE_CARRIZAL_01); si no, sin monitoreo
+  const chicosPte: Chico[] = (campo?.puentes ?? []).map(p => {
+    // CAM-PT-CA-01 → "CA-1"
+    const txt = p.etiqueta.replace(/^([A-Za-z]{2})-0*(\d+)$/, '$1-$2')
+    if (p.estado === 'sin_monitoreo') return { ...sinFuente([p], 'p', e => `Puente ${e}`, () => txt)[0] }
+    return {
+      clave: `p${p.etiqueta}`, txt, estado: p.estado === 'operativo' ? 'up' : p.estado === 'caido' ? 'down' : 'na',
+      titulo: [`Puente ${p.etiqueta}${p.puente ? ` (${p.puente})` : ''}: cámara ${p.estado === 'operativo' ? 'en línea' : p.estado === 'caido' ? 'sin correo reciente' : 'sin datos'}`,
+        `Último correo${p.codigoCorreo ? ` de ${p.codigoCorreo}` : ''}: ${p.minSinCorreo == null ? 'nunca' : `hace ${corto(p.minSinCorreo)}`}`, ...infoPunto(p.inventario)].join('\n'),
+      onClick: aInventario(p.inventario),
+    }
+  })
+  const pteConFuente = (campo?.puentes ?? []).filter(p => p.estado !== 'sin_monitoreo')
+  const pteUp = chicosPte.filter(c => c.estado === 'up').length
+  const fechaCorreoPte = campo?.ultimoCorreoPuentes ? new Date(campo.ultimoCorreoPuentes).toLocaleDateString('es-PE') : '—'
+  const notaPte = pteConFuente.length === 0 ? `${chicosPte.length} · monitoreo pendiente`
+    : pteConFuente.every(p => p.estado === 'sin_datos') ? `cámaras sin correos desde ${fechaCorreoPte}`
+    : `${pteUp}/${chicosPte.length} cámaras en línea`
   const camUp = chicosCam.filter(c => c.estado === 'up').length
   const camSinDatos = !camarasDeMonitoreo && chicosCam.length > 0 && chicosCam.every(c => c.estado === 'na')
 
@@ -590,7 +608,7 @@ export function RedesComunicaciones() {
               <GrupoCampo titulo="Postes SOS · módulo" nota={`${vivosSos}/${sos.length} contestan`} cuadros={chicosSos} />
               <GrupoCampo titulo="Cámaras SOS" nota={camarasDeMonitoreo ? `${chicosCam.length} · monitoreo pendiente` : camSinDatos ? `sin correos desde ${fechaCorreo}` : `${camUp}/${chicosCam.length} en línea`} cuadros={chicosCam} />
               <GrupoCampo titulo="Postes de monitoreo" nota={notaMon} cuadros={chicosMon} />
-              <GrupoCampo titulo="Puentes" nota={`${chicosPte.length} · monitoreo pendiente`} cuadros={chicosPte} />
+              <GrupoCampo titulo="Puentes" nota={notaPte} cuadros={chicosPte} />
             </div>
           </Card>
         </div>

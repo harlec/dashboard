@@ -12,16 +12,21 @@ namespace AunorApi.Controllers;
 [Authorize]
 public class CamarasController(AppDbContext db, IConfiguration config) : ControllerBase
 {
-    // Admin → Configuración → Cámaras (Gmail): prueba la conexión con lo que está guardado
+    // Admin → Configuración → Cámaras (Gmail): prueba la conexión con lo que está guardado.
+    // grupo = monitoreo (por defecto) o puentes: prueba solo las cuentas de ese grupo.
     [HttpPost("probar")]
     [Authorize(Roles = "admin")]
-    public async Task<IActionResult> Probar(CancellationToken ct)
+    public async Task<IActionResult> Probar([FromQuery] string? grupo, CancellationToken ct)
     {
+        var g = grupo == "puentes" ? "puentes" : "monitoreo";
         var a = await CamaraWorkerService.LeerAjustesAsync(db, config);
-        if (a.Cuentas.Count == 0)
-            return BadRequest(new { ok = false, message = "Guarda primero la cuenta de Gmail y su contraseña de aplicación." });
+        var cuentas = a.Cuentas.Where(c => c.Grupo == g).ToList();
+        if (cuentas.Count == 0)
+            return BadRequest(new { ok = false, message = g == "puentes"
+                ? "Guarda primero los correos de puentes y sus contraseñas de aplicación."
+                : "Guarda primero la cuenta de Gmail y su contraseña de aplicación." });
         var resultados = new List<(bool Ok, string Mensaje)>();
-        foreach (var c in a.Cuentas) resultados.Add(await CamaraWorkerService.ProbarAsync(c, a, ct));
+        foreach (var c in cuentas) resultados.Add(await CamaraWorkerService.ProbarAsync(c, a, ct));
         var ok = resultados.All(r => r.Ok);
         var body = new { ok, message = string.Join(" ", resultados.Select(r => r.Mensaje)) };
         return ok ? Ok(body) : BadRequest(body);

@@ -12,6 +12,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<PingLog>         PingLogs          { get; set; }
     public DbSet<Incidente>       Incidentes        { get; set; }
     public DbSet<CamaraHeartbeat> CamarasHeartbeat  { get; set; }
+    public DbSet<CamaraPuenteHeartbeat> CamarasPuentesHeartbeat { get; set; }
     public DbSet<Usuario>         Usuarios          { get; set; }
     public DbSet<Configuracion>   Configuraciones   { get; set; }
     public DbSet<Mantenimiento>   Mantenimientos    { get; set; }
@@ -120,6 +121,16 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(x => x.Asunto).HasColumnName("asunto");
             e.Property(x => x.Remitente).HasColumnName("remitente");
             e.Property(x => x.Creado).HasColumnName("creado");
+            e.Property(x => x.Actualizado).HasColumnName("actualizado");
+        });
+
+        m.Entity<CamaraPuenteHeartbeat>(e => {
+            e.ToTable("camaras_puentes_heartbeat");
+            e.HasKey(x => x.Codigo);
+            e.Property(x => x.Codigo).HasColumnName("codigo").HasMaxLength(60);
+            e.Property(x => x.UltimoEmail).HasColumnName("ultimo_email");
+            e.Property(x => x.Asunto).HasColumnName("asunto").HasMaxLength(255);
+            e.Property(x => x.Remitente).HasColumnName("remitente").HasMaxLength(150);
             e.Property(x => x.Actualizado).HasColumnName("actualizado");
         });
 

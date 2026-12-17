@@ -8,13 +8,17 @@ export interface SosCampo extends Base {
   llamadaOk: boolean | null; llamadaDuracionSeg: number | null
 }
 export interface CamaraCampo extends Base { estado: 'operativo' | 'caido' | 'sin_datos'; minSinCorreo: number | null }
-export interface PuntoCampo extends Base { estado: 'operativo' | 'caido' | 'sin_datos' | 'sin_monitoreo'; minSinCorreo?: number | null; puente?: string | null }
+export interface PuntoCampo extends Base {
+  estado: 'operativo' | 'caido' | 'sin_datos' | 'sin_monitoreo'; minSinCorreo?: number | null; puente?: string | null
+  codigoCorreo?: string | null   // puentes: código que manda la cámara por correo (ej. PTE_CARRIZAL_01)
+}
 export interface ComunicacionesCampo {
   ahora: string
   sos: SosCampo[]; camaras: CamaraCampo[]; ultimoCorreoCamaras: string | null
   camarasDe: 'monitoreo' | 'sos'   // a qué postes pertenecen las cámaras por correo (Admin → Cámaras (Gmail))
   monitoreo: PuntoCampo[]; puentes: PuntoCampo[]
   fuentes: { sos: string; camaras: string; monitoreo: string | null; puentes: string | null }
+  ultimoCorreoPuentes?: string | null
 }
 
 export async function comunicacionesCampo(): Promise<ComunicacionesCampo> {

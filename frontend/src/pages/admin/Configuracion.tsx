@@ -43,6 +43,11 @@ const LABELS: Record<string, { label: string; desc: string; type?: string }> = {
   camaras_gmail_cuenta2:       { label: 'Segunda cuenta', desc: 'Las cámaras están repartidas en dos correos (Gmail limita lo que recibe cada cuenta): aquí va el segundo' },
   camaras_gmail_password2:     { label: 'Contraseña de aplicación de la segunda cuenta', desc: 'Contraseña de aplicación de la segunda cuenta', type: 'password' },
   camaras_gmail_ids2:          { label: 'Cámaras de la segunda cuenta', desc: 'Números de cámara de la segunda cuenta. Vacío = todas' },
+  camaras_puentes_cuenta:      { label: 'Puentes · 1. Primer correo', desc: 'Gmail que recibe los correos de una parte de las cámaras de puentes (código PTE_NOMBRE_NN, ej. PTE_CARRIZAL_01)' },
+  camaras_puentes_password:    { label: 'Puentes · Contraseña de aplicación del primer correo', desc: 'Contraseña de aplicación de 16 letras de ese Gmail (requiere verificación en dos pasos)', type: 'password' },
+  camaras_puentes_cuenta2:     { label: 'Puentes · 2. Segundo correo', desc: 'Gmail que recibe el resto de cámaras de puentes. Da igual qué cámara va a cuál: se toman todas las que lleguen' },
+  camaras_puentes_password2:   { label: 'Puentes · Contraseña de aplicación del segundo correo', desc: 'Contraseña de aplicación de 16 letras del segundo Gmail', type: 'password' },
+  camaras_puentes_asunto:      { label: 'Puentes · Asunto de los correos', desc: 'Solo se leen los correos cuyo asunto contiene este texto. Vacío = el mismo asunto de las cámaras de monitoreo' },
   consolidado_conn:  { label: 'Consolidado (OCR/Discrepancias) — Cadena de conexión', desc: 'Cadena de conexión SQL Server a la base externa "Consolidado" usada por OCR Placas y Discrepancias. Ej: Server=host,1433;Database=nombre;User Id=usuario;Password=clave;TrustServerCertificate=True', type: 'password' },
 }
 
@@ -69,6 +74,8 @@ export function AdminConfiguracion() {
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null)
   const [testingCam, setTestingCam] = useState(false)
   const [testCamResult, setTestCamResult] = useState<{ ok: boolean; message: string } | null>(null)
+  const [testingPte, setTestingPte] = useState(false)
+  const [testPteResult, setTestPteResult] = useState<{ ok: boolean; message: string } | null>(null)
   const [testingReporte, setTestingReporte] = useState(false)
   const [testReporteResult, setTestReporteResult] = useState<{ ok: boolean; message: string } | null>(null)
   const [testingReporteDisc, setTestingReporteDisc] = useState(false)
@@ -243,17 +250,18 @@ export function AdminConfiguracion() {
     }
   }
 
-  const testCamaras = async () => {
-    setTestingCam(true)
-    setTestCamResult(null)
+  const testCamaras = async (grupo: 'monitoreo' | 'puentes') => {
+    const [setBusy, setRes] = grupo === 'puentes' ? [setTestingPte, setTestPteResult] : [setTestingCam, setTestCamResult]
+    setBusy(true)
+    setRes(null)
     try {
-      const r = await fetch('/api/camaras/probar', { method: 'POST', credentials: 'include' })
+      const r = await fetch(`/api/camaras/probar?grupo=${grupo}`, { method: 'POST', credentials: 'include' })
       const data = await r.json().catch(() => ({}))
-      setTestCamResult({ ok: r.ok, message: data.message ?? (r.ok ? 'Conexión correcta.' : 'No se pudo conectar.') })
+      setRes({ ok: r.ok, message: data.message ?? (r.ok ? 'Conexión correcta.' : 'No se pudo conectar.') })
     } catch {
-      setTestCamResult({ ok: false, message: 'No se pudo contactar al servidor.' })
+      setRes({ ok: false, message: 'No se pudo contactar al servidor.' })
     } finally {
-      setTestingCam(false)
+      setBusy(false)
     }
   }
 
@@ -539,10 +547,16 @@ export function AdminConfiguracion() {
     { id: 'postes-sos', label: 'Postes SOS', Icon: PhoneArrowUpRightIcon, claves: [], contenido: () => <PostesSosConfig /> },
     { id: 'camaras', label: 'Cámaras (Gmail)', Icon: VideoCameraIcon,
       claves: ['camaras_gmail_cuenta', 'camaras_gmail_password', 'camaras_gmail_grupo', 'camaras_gmail_asunto', 'camaras_gmail_ids',
-        'camaras_gmail_intervalo_min', 'camaras_gmail_cuenta2', 'camaras_gmail_password2', 'camaras_gmail_ids2'],
-      contenido: () => prueba('camaras_gmail_cuenta', 'Probar conexión',
-        'Guarda la cuenta y la contraseña de aplicación primero. Entra a Gmail, busca los correos de las últimas 25 h y dice de qué cámaras llegaron. La lectura automática toma los cambios en su siguiente ciclo.',
-        'Probar conexión', 'Conectando…', testingCam, testCamaras, testCamResult) },
+        'camaras_gmail_intervalo_min', 'camaras_gmail_cuenta2', 'camaras_gmail_password2', 'camaras_gmail_ids2',
+        'camaras_puentes_cuenta', 'camaras_puentes_password', 'camaras_puentes_cuenta2', 'camaras_puentes_password2', 'camaras_puentes_asunto'],
+      contenido: () => (<>
+        {prueba('camaras_gmail_cuenta', 'Probar conexión (postes de monitoreo)',
+          'Guarda la cuenta y la contraseña de aplicación primero. Entra a Gmail, busca los correos de las últimas 25 h y dice de qué cámaras llegaron. La lectura automática toma los cambios en su siguiente ciclo.',
+          'Probar conexión', 'Conectando…', testingCam, () => testCamaras('monitoreo'), testCamResult)}
+        {prueba('camaras_puentes_cuenta', 'Probar conexión (puentes)',
+          'Guarda los dos correos de puentes y sus contraseñas de aplicación primero. Entra a cada Gmail y dice qué cámaras de puente (PTE_…) reportaron en las últimas 25 h.',
+          'Probar puentes', 'Conectando…', testingPte, () => testCamaras('puentes'), testPteResult)}
+      </>) },
     { id: 'integraciones', label: 'Integraciones', Icon: PuzzlePieceIcon, claves: ['consolidado_conn'] },
   ]
 
