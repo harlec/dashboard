@@ -55,7 +55,9 @@ public class CamaraWorkerService(
         string Val(string clave, string? respaldo) => cfg.TryGetValue(clave, out var v) && !string.IsNullOrWhiteSpace(v) ? v.Trim() : (respaldo ?? "").Trim();
 
         var asunto = Val("camaras_gmail_asunto", config["Camera:Subject"] ?? "Prueba_de_mantenimiento");
-        var asuntoPuentes = Val("camaras_puentes_asunto", asunto);
+        // Puentes: sin asunto configurado vale cualquier correo que traiga el código PTE_… (alarma, correo de
+        // mantenimiento o prueba: cualquier correo de la cámara es señal de que está viva)
+        var asuntoPuentes = Val("camaras_puentes_asunto", "");
         var cuentas = new List<Cuenta>();
         void Agregar(string email, string pass, string ids, string grupo, string asu)
         {
@@ -85,7 +87,7 @@ public class CamaraWorkerService(
             await client.ConnectAsync(a.Host, a.Puerto, MailKit.Security.SecureSocketOptions.SslOnConnect, ct);
             await client.AuthenticateAsync(c.Email, c.Password, ct);
             await client.Inbox.OpenAsync(FolderAccess.ReadOnly, ct);
-            var uids = await client.Inbox.SearchAsync(SearchQuery.And(SearchQuery.DeliveredAfter(DateTime.UtcNow.AddHours(-25)), SearchQuery.SubjectContains(c.Asunto)), ct);
+            var uids = await client.Inbox.SearchAsync(Busqueda(c, DateTime.UtcNow.AddHours(-25)), ct);
             var camaras = new SortedSet<string>();
             var muestra = 0;
             foreach (var uid in uids.TakeLast(60))   // los últimos 60 bastan para ver qué cámaras reportan, y responde rápido
@@ -99,7 +101,7 @@ public class CamaraWorkerService(
             await client.DisconnectAsync(true, ct);
             var formato = c.Grupo == "puentes" ? "PTE_NOMBRE_NN (ej. PTE_CARRIZAL_01)" : "CAM_MON_NN";
             return (true, uids.Count == 0
-                ? $"{c.Email}: conexión correcta, pero no hay correos con asunto “{c.Asunto}” en las últimas 25 h."
+                ? $"{c.Email}: conexión correcta, pero no hay correos{(c.Asunto == "" ? "" : $" con asunto “{c.Asunto}”")} en las últimas 25 h."
                 : camaras.Count == 0
                 ? $"{c.Email}: conexión correcta. {uids.Count} correo(s) desde ayer, pero ninguno trae el código {formato}."
                 : $"{c.Email}: conexión correcta. {uids.Count} correo(s) desde ayer; en los últimos {muestra} reportan {camaras.Count} cámara(s): {string.Join(", ", camaras)}.");
@@ -125,7 +127,7 @@ public class CamaraWorkerService(
             var inbox = client.Inbox;
             await inbox.OpenAsync(FolderAccess.ReadOnly, ct);
             var since = DateTime.UtcNow.AddHours(-25);
-            var results = await inbox.SearchAsync(SearchQuery.And(SearchQuery.DeliveredAfter(since), SearchQuery.SubjectContains(c.Asunto)), ct);
+            var results = await inbox.SearchAsync(Busqueda(c, since), ct);
             var desde = ultimoUid.GetValueOrDefault(c.Email);
             var nuevos = results.Where(u => u.Id > desde).ToList();
             if (nuevos.Count > 0) ultimoUid[c.Email] = nuevos.Max(u => u.Id);
@@ -257,6 +259,11 @@ public class CamaraWorkerService(
             if (ch is >= 'a' and <= 'z' or >= 'A' and <= 'Z') sb.Append(char.ToUpperInvariant(ch));
         return sb.ToString();
     }
+
+    // Correos desde "desde"; si la cuenta tiene asunto, solo los que lo contienen
+    static SearchQuery Busqueda(Cuenta c, DateTime desde) => c.Asunto == ""
+        ? SearchQuery.DeliveredAfter(desde)
+        : SearchQuery.And(SearchQuery.DeliveredAfter(desde), SearchQuery.SubjectContains(c.Asunto));
 
     static string? Recortar(string? s, int max) => s is null || s.Length <= max ? s : s[..max];
 

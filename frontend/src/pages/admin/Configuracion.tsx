@@ -47,7 +47,7 @@ const LABELS: Record<string, { label: string; desc: string; type?: string }> = {
   camaras_puentes_password:    { label: 'Puentes · Contraseña de aplicación del primer correo', desc: 'Contraseña de aplicación de 16 letras de ese Gmail (requiere verificación en dos pasos)', type: 'password' },
   camaras_puentes_cuenta2:     { label: 'Puentes · 2. Segundo correo', desc: 'Gmail que recibe el resto de cámaras de puentes. Da igual qué cámara va a cuál: se toman todas las que lleguen' },
   camaras_puentes_password2:   { label: 'Puentes · Contraseña de aplicación del segundo correo', desc: 'Contraseña de aplicación de 16 letras del segundo Gmail', type: 'password' },
-  camaras_puentes_asunto:      { label: 'Puentes · Asunto de los correos', desc: 'Solo se leen los correos cuyo asunto contiene este texto. Vacío = el mismo asunto de las cámaras de monitoreo' },
+  camaras_puentes_asunto:      { label: 'Puentes · Asunto de los correos', desc: 'Vacío (recomendado) = vale cualquier correo que traiga el código PTE_… (alarma, correo de mantenimiento o prueba). Si pones un texto, solo se leen los correos cuyo asunto lo contiene' },
   consolidado_conn:  { label: 'Consolidado (OCR/Discrepancias) — Cadena de conexión', desc: 'Cadena de conexión SQL Server a la base externa "Consolidado" usada por OCR Placas y Discrepancias. Ej: Server=host,1433;Database=nombre;User Id=usuario;Password=clave;TrustServerCertificate=True', type: 'password' },
 }
 
