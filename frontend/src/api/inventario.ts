@@ -59,6 +59,8 @@ export interface ActivoInput {
 }
 export interface Activo extends Omit<ActivoInput, 'correlativo' | 'atributos' | 'zonaTexto' | 'custodioArea'> {
   id: number; codigo: string; categoria: string; tipo: string; claseId: number | null; atributos: string | null; sede: string; zona: string | null; zonaTexto: string | null; posibleDuplicado: boolean; custodioArea: string | null; persona: string | null
+  pendientes: string[]   // datos que faltan ("fecha de compra"…): se vacía al completarlos
+  revision: string[]     // avisos por revisar: se quitan al corregir el dato o con "Marcar revisado"
 }
 export interface Host { id: number; codigo: string; nombre: string; hostname: string | null }
 export interface Equipo { id: number; codigo: string; nombre: string }
@@ -72,12 +74,13 @@ export type PersonaInput = Omit<Persona, 'id' | 'sede' | 'activos'>
 export interface Conteo { nombre: string; total: number }
 export interface Resumen {
   total: number; retirados: number; criticos: number; sinResponsable: number; garantiaVencida: number; garantiaPorVencer: number
+  porRevisar: number; conFaltantes: number
   porSede: Conteo[]; porTipo: Conteo[]; porCategoria: Conteo[]; porEstado: Conteo[]
 }
 // estado: '' = vigentes (sin retirados), 'todos' = con retirados. personaId 0 = sin custodio.
 export interface Filtros {
   q?: string; tipo?: string; claseId?: number | ''; sedeId?: number | ''; categoriaId?: number | ''; estado?: string
-  criticidad?: string; personaId?: number | ''; operador?: string
+  criticidad?: string; personaId?: number | ''; operador?: string; alerta?: string   // revisar | faltan | todas
   orden?: string; dir?: '' | 'asc' | 'desc'   // vista por clase: clave del atributo por el que se ordena
 }
 
@@ -106,6 +109,7 @@ export const inventarioApi = {
   editar: (id: number, a: ActivoInput) => req<{ id: number }>(`/activos/${id}`, cuerpo('PUT', a)),
   eliminar: (id: number) => req<void>(`/activos/${id}`, { method: 'DELETE' }),
   retirar: (id: number) => req<{ id: number; codigo: string }>(`/activos/${id}/retirar`, { method: 'POST' }),
+  marcarRevisado: (id: number) => req<{ id: number; codigo: string }>(`/activos/${id}/revisado`, { method: 'POST' }),
   conteos: (f: Filtros) => req<{ total: number; porClase: { claseId: number | null; total: number }[] }>(`/activos/conteos?${qs({ ...f, claseId: undefined, orden: undefined, dir: undefined })}`),
   detalle: (id: number) => req<Detalle>(`/activos/${id}/detalle`),
   historial: (id: number) => req<CambioHistorial[]>(`/activos/${id}/historial`),
@@ -125,7 +129,7 @@ export const inventarioApi = {
     form.append('archivo', archivo)
     const res = await fetch(`${BASE}/importar${soloValidar ? '?soloValidar=true' : ''}`, { method: 'POST', credentials: 'include', body: form })
     if (res.status === 401) { window.location.href = '/login'; throw new Error('Unauthorized') }
-    const r = await res.json().catch(() => null) as { creados?: number; validos?: number; error?: string; errores?: string[] } | null
+    const r = await res.json().catch(() => null) as { creados?: number; validos?: number; conFaltantes?: number; error?: string; errores?: string[] } | null
     if (!r) throw new Error(`Error ${res.status}`)
     return r
   },

@@ -101,6 +101,13 @@ public partial class CampoController(AppDbContext db, IConfiguration config) : C
             }).ToList();
         var ultimoCorreo = heartbeats.Max(c => c.UltimoEmail);
 
+        // Caídas reales de cada cámara en los últimos 7 días (historial camaras_caidas; sin fallas de lectura)
+        var hace7d = ahoraUtc.AddDays(-7);
+        var caidas7d = (await db.CamarasCaidas.AsNoTracking().Where(c => (c.Fin == null || c.Fin >= hace7d) && c.Tipo == CaidasReglas.Real)
+                .GroupBy(c => new { c.Grupo, c.Camara }).Select(g => new { g.Key.Grupo, g.Key.Camara, n = g.Count() }).ToListAsync())
+            .ToDictionary(x => (x.Grupo, x.Camara), x => x.n);
+        int Caidas(string grupo, string camara) => caidas7d.GetValueOrDefault((grupo, camara));
+
         // Postes de monitoreo y puentes: del inventario, sin fuente de estado todavía
         static string EtiquetaPuente(string nombre) => nombre.StartsWith("CAM-PT-", StringComparison.OrdinalIgnoreCase) ? nombre[7..] : nombre;
         var monitoreo = puntos.Where(p => p.Categoria == "PMON").OrderBy(p => Numero(p.Nombre) ?? 999).ThenBy(p => p.Nombre)
@@ -113,6 +120,7 @@ public partial class CampoController(AppDbContext db, IConfiguration config) : C
                 {
                     numero = n, etiqueta = n?.ToString("00") ?? p.Nombre,
                     estado = conCamara ? EstadoCamara(min) : "sin_monitoreo", minSinCorreo = min, inventario = Inventario(p),
+                    caidas7d = conCamara ? Caidas("monitoreo", n!.Value.ToString("00")) : (int?)null,
                 };
             })
             .ToList();
@@ -145,6 +153,7 @@ public partial class CampoController(AppDbContext db, IConfiguration config) : C
                 {
                     numero = (int?)null, etiqueta = EtiquetaPuente(p.Nombre), estado = h is null ? "sin_monitoreo" : EstadoCamara(min),
                     minSinCorreo = min, codigoCorreo = h is null ? null : "PTE_" + h.Codigo,
+                    caidas7d = h is null ? (int?)null : Caidas("puentes", h.Codigo),
                     puente = p.Zona?.Split(" · ")[0], inventario = Inventario(p),
                 };
             })

@@ -39,9 +39,9 @@ public partial class InventarioController
     [HttpGet("activos/conteos")]
     public async Task<IActionResult> Conteos(
         [FromQuery] string? q, [FromQuery] int? sedeId, [FromQuery] int? categoriaId, [FromQuery] string? estado,
-        [FromQuery] int? personaId, [FromQuery] string? criticidad)
+        [FromQuery] int? personaId, [FromQuery] string? criticidad, [FromQuery] string? alerta)
     {
-        var porClase = await Filtrar(q, null, sedeId, categoriaId, estado, personaId, null, null, criticidad)
+        var porClase = await Filtrar(q, null, sedeId, categoriaId, estado, personaId, null, null, criticidad, alerta)
             .GroupBy(x => x.Categoria.ClaseId).Select(g => new { claseId = g.Key, total = g.Count() }).ToListAsync();
         return Ok(new { total = porClase.Sum(x => x.total), porClase });
     }
@@ -141,6 +141,7 @@ public partial class InventarioController
             return Mal($"Tiene {dentro} equipo(s) o línea(s) instalados: muévelos o retíralos antes");
         var antes = a.Estado;
         a.Estado = R.Retirado; a.ModificadoEn = DateTime.Now;
+        a.Pendientes = null; a.Revision = R.QuitarRevision(a.Revision, ["estado"]);
         RegistrarHistorial(a.Id, "retiro", new Dictionary<string, string?[]> { ["estado"] = [antes, R.Retirado] });
         await MarcarDuplicados(a.Id, a.NumeroLinea, a.Serie);
         await db.SaveChangesAsync();

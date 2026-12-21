@@ -126,15 +126,17 @@ public class InventarioControllerTests
     }
 
     [Fact]
-    public async Task Un_campo_oculto_en_la_categoria_no_se_exige()
+    public async Task Un_campo_oculto_en_la_categoria_no_se_pide_ni_da_alerta()
     {
-        var (db, c) = await Nuevo(nameof(Un_campo_oculto_en_la_categoria_no_se_exige));
+        var (db, c) = await Nuevo(nameof(Un_campo_oculto_en_la_categoria_no_se_pide_ni_da_alerta));
         var pc = db.InvCategorias.Single(x => x.Tipo == "Hardware" && x.Codigo == "PC");
         var sinDatos = Req(db) with { FechaCompra = null, GarantiaFin = null, Costo = null };
-        Assert.IsType<BadRequestObjectResult>(await c.Crear(sinDatos));
+        await c.Crear(sinDatos);
+        Assert.NotNull(db.InvActivos.Single().Pendientes);
         Assert.IsType<BadRequestObjectResult>(await c.EditarCatalogo("categorias", pc.Id, new("PC", "PC", null, null, null, ["inventado"])));
         Assert.IsType<OkObjectResult>(await c.EditarCatalogo("categorias", pc.Id, new("PC", "PC", null, null, null, ["responsable"])));
         Assert.IsType<CreatedResult>(await c.Crear(sinDatos));
+        Assert.All(db.InvActivos, x => Assert.Null(x.Pendientes));      // también los que ya existían
     }
 
     [Fact]
@@ -281,21 +283,54 @@ public class InventarioControllerTests
     }
 
     [Fact]
-    public async Task El_hardware_exige_fecha_de_compra_garantia_y_costo_y_lo_demas_no()
+    public async Task El_hardware_sin_compra_garantia_o_costo_se_guarda_con_alerta_que_se_quita_al_completarlo()
     {
-        var (db, c) = await Nuevo(nameof(El_hardware_exige_fecha_de_compra_garantia_y_costo_y_lo_demas_no));
-        var hw = Req(db);
-        Assert.IsType<BadRequestObjectResult>(await c.Crear(hw with { FechaCompra = null }));
-        Assert.IsType<BadRequestObjectResult>(await c.Crear(hw with { GarantiaFin = null }));
-        Assert.IsType<BadRequestObjectResult>(await c.Crear(hw with { Costo = null }));
+        var (db, c) = await Nuevo(nameof(El_hardware_sin_compra_garantia_o_costo_se_guarda_con_alerta_que_se_quita_al_completarlo));
+        var hw = Req(db) with { Modelo = "M", Serie = "S1" };
+        Assert.IsType<CreatedResult>(await c.Crear(hw with { Serie = null, FechaCompra = null, GarantiaFin = null, Costo = null }));
+        var a = db.InvActivos.Single();
+        Assert.Equal("serie,fechaCompra,garantiaFin,costo", a.Pendientes);
+        await c.Editar(a.Id, hw with { Costo = null });
+        Assert.Equal("costo", a.Pendientes);
+        await c.Editar(a.Id, hw);
+        Assert.Null(a.Pendientes);
+        await c.Editar(a.Id, hw with { Costo = null });
+        await c.Retirar(a.Id);
+        Assert.Null(a.Pendientes);                                   // a lo retirado no se le pide nada
+        await c.Eliminar(a.Id);
+
         Assert.IsType<BadRequestObjectResult>(await c.Crear(hw with { GarantiaFin = new DateTime(2023, 1, 1) }));   // antes de la compra
         Assert.IsType<BadRequestObjectResult>(await c.Crear(hw with { FechaCompra = DateTime.Today.AddDays(5), GarantiaFin = DateTime.Today.AddYears(2) }));
         Assert.IsType<BadRequestObjectResult>(await c.Crear(hw with { Moneda = "EUR" }));
         Assert.IsType<CreatedResult>(await c.Crear(hw with { Moneda = "PEN" }));
-        Assert.Equal((1500m, "PEN"), (db.InvActivos.Single().Costo, db.InvActivos.Single().Moneda));
+        var enSoles = db.InvActivos.Single(x => !x.Eliminado);
+        Assert.Equal((1500m, "PEN"), (enSoles.Costo, enSoles.Moneda));
 
         var licencia = db.InvCategorias.First(x => x.Tipo == "License").Id;
-        Assert.IsType<CreatedResult>(await c.Crear(hw with { CategoriaId = licencia, FechaCompra = null, GarantiaFin = null, Costo = null }));
+        Assert.IsType<CreatedResult>(await c.Crear(hw with { CategoriaId = licencia, Serie = null, FechaCompra = null, GarantiaFin = null, Costo = null }));
+    }
+
+    [Fact]
+    public async Task Un_aviso_de_revision_se_quita_al_corregir_su_campo_o_al_marcarlo_revisado()
+    {
+        var (db, c) = await Nuevo(nameof(Un_aviso_de_revision_se_quita_al_corregir_su_campo_o_al_marcarlo_revisado));
+        var r = Req(db) with { Estado = R.Retirado, Ip = "10.0.0.1" };
+        await c.Crear(r);
+        var a = db.InvActivos.Single();
+        const string aviso = "[{\"campos\":[\"estado\",\"ip\"],\"nota\":\"de baja pero responde\"},{\"campos\":[\"sede\"],\"nota\":\"sede supuesta\"}]";
+        a.Revision = aviso; await db.SaveChangesAsync();
+
+        await c.Editar(a.Id, r with { Notas = "otra cosa" });         // no toca lo avisado
+        Assert.Equal(2, R.LeerRevision(a.Revision).Count);
+        await c.Editar(a.Id, r with { Ip = "10.0.0.2" });
+        Assert.Equal("sede supuesta", Assert.Single(R.LeerRevision(a.Revision)).Nota);
+        await c.MarcarRevisado(a.Id);
+        Assert.Null(a.Revision);
+
+        a.Revision = aviso; await db.SaveChangesAsync();
+        await c.CambiarEstado(a.Id, new InvEstadoRequest("En uso"));
+        Assert.Equal("sede supuesta", Assert.Single(R.LeerRevision(a.Revision)).Nota);
+        Assert.Equal("modelo,serie", a.Pendientes);                   // al volver a estar vigente se le piden sus datos
     }
 
     [Fact]

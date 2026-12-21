@@ -114,6 +114,7 @@ public partial class InventarioController
     {
         var cambios = await Diferencias(antes, Foto(a));
         if (cambios.Count > 0) RegistrarHistorial(a.Id, AccionDe(cambios.Keys), cambios);
+        a.Revision = R.QuitarRevision(a.Revision, cambios.Keys);     // corregir el dato cierra su aviso
     }
 
     [HttpGet("activos/{id:int}/historial")]
@@ -125,12 +126,13 @@ public partial class InventarioController
     [HttpPost("activos/{id:int}/estado")]
     public async Task<IActionResult> CambiarEstado(int id, [FromBody] InvEstadoRequest r)
     {
-        var a = await db.InvActivos.FirstOrDefaultAsync(x => x.Id == id && !x.Eliminado);
+        var a = await db.InvActivos.Include(x => x.Categoria).FirstOrDefaultAsync(x => x.Id == id && !x.Eliminado);
         if (a is null) return NotFound();
         if (r.Estado is null || !R.Estados.ContainsKey(r.Estado)) return Mal("Estado inválido");
         if (r.Estado == R.Retirado) return await Retirar(id);
         var antes = Foto(a);
         a.Estado = r.Estado; a.ModificadoEn = DateTime.Now;
+        a.Pendientes = R.Pendientes(a, a.Categoria);
         await RegistrarCambios(a, antes);
         await MarcarDuplicados(a.Id, a.NumeroLinea, a.Serie);
         await db.SaveChangesAsync();

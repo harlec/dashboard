@@ -169,6 +169,7 @@ builder.Services.AddSingleton<TransitosViaService>();
 builder.Services.AddSingleton<DahuaVideoService>();
 builder.Services.AddHostedService<OficiosLimpiezaService>();
 builder.Services.AddHostedService<RetencionDatosService>();
+builder.Services.AddHostedService<PostesSosCaidasService>();
 builder.Services.AddSingleton<ReporteDiscrepanciasDiarioService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<ReporteDiscrepanciasDiarioService>());
 builder.Services.AddSingleton<AlertaDiscrepanciasService>();

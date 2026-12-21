@@ -44,7 +44,7 @@ function valorAtributo(a: Activo, d: AtributoDef, contenedores: Record<number, s
 }
 
 // Filtros y pestaña viven en la URL: se puede recargar o compartir la vista
-const CLAVES_URL = { clase: 'clase', q: 'q', categoria: 'categoria', sede: 'sede', estado: 'estado', criticidad: 'criticidad', custodio: 'custodio', pagina: 'pagina' }
+const CLAVES_URL = { clase: 'clase', q: 'q', categoria: 'categoria', sede: 'sede', estado: 'estado', criticidad: 'criticidad', custodio: 'custodio', alerta: 'alerta', pagina: 'pagina' }
 
 export function Activos({ cat }: { cat: Catalogos }) {
   const [params, setParams] = useSearchParams()
@@ -53,7 +53,7 @@ export function Activos({ cat }: { cat: Catalogos }) {
   const clase: Clase | null = cat.clases.find(c => c.clave === leer(CLAVES_URL.clase)) ?? null
   const filtros: Filtros = {
     q: leer('q'), claseId: clase?.id ?? '', categoriaId: numero('categoria'), sedeId: numero('sede'), estado: leer('estado'),
-    criticidad: leer('criticidad'), personaId: numero('custodio'),
+    criticidad: leer('criticidad'), personaId: numero('custodio'), alerta: leer('alerta'),
     orden: clase ? leer('orden') : '', dir: clase && leer('dir') === 'desc' ? 'desc' : '',
   }
   const page = Math.max(1, +leer('pagina') || 1)
@@ -189,6 +189,7 @@ export function Activos({ cat }: { cat: Catalogos }) {
     filtros.estado === 'todos' ? 'incluye retirados' : filtros.estado ? nombreEstado(filtros.estado) : '',
     filtros.criticidad ? `criticidad ${filtros.criticidad.toLowerCase()}` : '',
     filtros.personaId === 0 ? 'sin custodio' : filtros.personaId ? `a cargo de ${personas.find(p => p.id === filtros.personaId)?.apellidos ?? 'la persona elegida'}` : '',
+    filtros.alerta ? ({ revisar: 'por revisar', faltan: 'con datos faltantes' }[filtros.alerta] ?? 'con alertas') + (filtros.estado ? '' : ' (incluye retirados)') : '',
     filtros.q ? `que contienen “${filtros.q}”` : '',
   ].filter(Boolean).join(' · ')
 
@@ -217,7 +218,7 @@ export function Activos({ cat }: { cat: Catalogos }) {
         ))}
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '2.2fr 1fr 1fr 1fr 1fr 1fr', gap: 10, padding: 16, borderBottom: '1px solid var(--line)' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: '2fr repeat(6, minmax(0, 1fr))', gap: 10, padding: 16, borderBottom: '1px solid var(--line)' }}>
         <Campo label="Buscar"><input type="search" className="bit-input w-full" placeholder={'Código, nombre, serie, IP, línea, custodio, zona… (palabras combinadas; "frase exacta")'}
           value={q} onChange={e => setQ(e.target.value)} /></Campo>
         <Campo label="Categoría"><Combo value={filtros.categoriaId ?? ''} onChange={v => setP({ categoria: v })}
@@ -230,6 +231,8 @@ export function Activos({ cat }: { cat: Catalogos }) {
           opciones={[{ id: '', texto: 'Todas' }, ...cat.criticidades.map(s => ({ id: s.id, texto: s.nombre }))]} /></Campo>
         <Campo label="Custodio"><Combo value={filtros.personaId ?? ''} onChange={v => setP({ custodio: v })}
           opciones={[{ id: '', texto: 'Todos' }, { id: 0, texto: 'Sin asignar' }, ...personas.map(p => ({ id: p.id, texto: `${p.apellidos} ${p.nombres}`.trim() }))]} /></Campo>
+        <Campo label="Alertas"><Combo value={filtros.alerta ?? ''} onChange={v => setP({ alerta: v })}
+          opciones={[{ id: '', texto: 'Todos' }, { id: 'todas', texto: 'Con alertas' }, { id: 'revisar', texto: 'Por revisar' }, { id: 'faltan', texto: 'Faltan datos' }]} /></Campo>
       </div>
 
       {clase && (
@@ -261,6 +264,8 @@ export function Activos({ cat }: { cat: Catalogos }) {
                     <span style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{a.nombre}</span>
                     {!clase && claseA && <span className="inv-badge">{claseA.nombre}</span>}
                     {a.posibleDuplicado && <span className="inv-badge inv-badge-warn" title="Mismo número de línea o serie que otro registro">REPETIDO</span>}
+                    {a.revision.length > 0 && <span className="inv-badge inv-badge-warn" title={a.revision.join('\n')}>POR REVISAR</span>}
+                    {a.pendientes.length > 0 && <span className="inv-badge" style={{ color: 'oklch(var(--c-warn))' }} title={`Falta: ${a.pendientes.join(', ')}`}>FALTAN DATOS</span>}
                   </div>
                   {clase
                     ? <div className="bit-note">{a.categoria}</div>
@@ -306,7 +311,10 @@ export function Activos({ cat }: { cat: Catalogos }) {
                 <div style={{ padding: '2px 4px 16px 52px' }}>
                   {det === 'cargando' || det === undefined ? <div className="bit-note">Cargando…</div>
                   : det === 'error' ? <div className="bit-error">No se pudo cargar el detalle. <button className="inv-link" onClick={() => cargarDetalle(a.id)}>Reintentar</button></div>
-                  : <DetalleCI d={det} onIr={irA} onEditar={() => { setAviso(''); setForm({ activo: a }) }} />}
+                  : <>
+                    <AlertasCI a={a} onRevisado={() => { setAviso(`${a.codigo} quedó revisado`); setVersion(v => v + 1) }} />
+                    <DetalleCI d={det} onIr={irA} onEditar={() => { setAviso(''); setForm({ activo: a }) }} />
+                  </>}
                 </div>
               )}
             </div>
@@ -341,6 +349,26 @@ export function Activos({ cat }: { cat: Catalogos }) {
       {form && <FormActivo cat={cat} personas={personas} activo={form.activo} onClose={() => setForm(null)}
         onGuardado={codigo => { setForm(null); setVersion(v => v + 1); setAviso(codigo ? `Registrado con el código ${codigo}` : 'Cambios guardados') }} />}
     </section>
+  )
+}
+
+// Qué falta o qué revisar. Desaparece al corregir el dato; "Marcar revisado" cierra el aviso si el dato estaba bien
+function AlertasCI({ a, onRevisado }: { a: Activo; onRevisado: () => void }) {
+  const [err, setErr] = useState('')
+  const [guardando, setGuardando] = useState(false)
+  if (a.revision.length === 0 && a.pendientes.length === 0) return null
+  const revisar = async () => {
+    setGuardando(true)
+    try { await inventarioApi.marcarRevisado(a.id); onRevisado() }
+    catch (e) { setErr((e as Error).message) } finally { setGuardando(false) }
+  }
+  return (
+    <div className="inv-card" style={{ marginBottom: 12, background: 'oklch(var(--c-warn) / 0.10)' }}>
+      {a.revision.map(n => <div key={n} style={{ fontSize: '.9rem', color: 'var(--tx)' }}><b>Por revisar:</b> {n}</div>)}
+      {a.pendientes.length > 0 && <div style={{ fontSize: '.9rem', color: 'var(--tx)' }}><b>Faltan datos:</b> {a.pendientes.join(', ')}. Complétalos en Editar y la alerta se quita.</div>}
+      {a.revision.length > 0 && <div><button className="bit-btn-sec" disabled={guardando} onClick={revisar}>Marcar revisado</button></div>}
+      {err && <div role="alert" className="bit-error">{err}</div>}
+    </div>
   )
 }
 
@@ -593,8 +621,6 @@ function FormActivo({ cat, personas, activo, onClose, onGuardado }: {
   const atributosJson = defClase.filter(d => d.origen === 'json').sort((a, b) => (a.orden ?? 99) - (b.orden ?? 99))
   const virtual = !!campos?.includes('virtualizacion') && esVirtual(f.virtualizacion)
   const ver = (id: string) => (!!campos?.includes(id) || deClase.has(id)) && !(virtual && SOLO_FISICO.includes(id))
-  // Lo obligatorio lo decide solo la categoría (la clase muestra, no exige)
-  const pide = (id: string) => !!campos?.includes(id) && !(virtual && SOLO_FISICO.includes(id))
   const [hosts, setHosts] = useState<Host[]>([])
   useEffect(() => { inventarioApi.hosts().then(setHosts).catch(() => {}) }, [])
   const [equipos, setEquipos] = useState<Equipo[]>([])
@@ -604,7 +630,6 @@ function FormActivo({ cat, personas, activo, onClose, onGuardado }: {
   // Cada equipo seguido de lo que tiene dentro: router, y debajo su línea
   const enArbol = (padre: number): Instalado[] => instalados.filter(i => i.instaladoEnId === padre).flatMap(i => [i, ...enArbol(i.id)])
   const telefonia = ver('numeroLinea') || ver('plan')
-  const obligatorio = (id: string, label: string) => tipo === 'Hardware' && pide(id) ? `${label} *` : label
 
   // Marca y modelo salen del catálogo; se conserva lo que el activo ya tuviera aunque no esté en él
   const disponibles = cat.modelos.filter(m => m.activo)
@@ -628,11 +653,6 @@ function FormActivo({ cat, personas, activo, onClose, onGuardado }: {
   const guardar = async () => {
     if (!f.categoriaId) { setErr('Elige la categoría'); return }
     if (!f.sedeId) { setErr('Elige la sede'); return }
-    if (tipo === 'Hardware') {
-      if (pide('fechaCompra') && !f.fechaCompra) { setErr('En equipos la fecha de compra es obligatoria'); return }
-      if (pide('garantiaFin') && !f.garantiaFin) { setErr('En equipos el fin de garantía es obligatorio'); return }
-      if (pide('costo') && f.costo === '') { setErr('En equipos el costo es obligatorio'); return }
-    }
     if (f.fechaCompra && f.garantiaFin && f.garantiaFin < f.fechaCompra) { setErr('El fin de garantía no puede ser anterior a la compra'); return }
     const o = (s: string) => s.trim() || null
     const completo: ActivoInput = {
@@ -742,9 +762,9 @@ function FormActivo({ cat, personas, activo, onClose, onGuardado }: {
         {ver('ip') && <Campo label="Dirección IP">{txt('ip', 45)}</Campo>}
         {ver('mac') && <Campo label="MAC">{txt('mac', 45)}</Campo>}
         {ver('codigoInventario') && <Campo label="Código de inventario">{txt('codigoInventario')}</Campo>}
-        {ver('fechaCompra') && <Campo label={obligatorio('fechaCompra', 'Fecha de compra')}>{txt('fechaCompra', 10, 'date')}</Campo>}
-        {ver('garantiaFin') && <Campo label={obligatorio('garantiaFin', 'Fin de garantía')}>{txt('garantiaFin', 10, 'date')}</Campo>}
-        {ver('costo') && <Campo label={obligatorio('costo', telefonia ? 'Costo sin IGV' : 'Costo')}>
+        {ver('fechaCompra') && <Campo label="Fecha de compra">{txt('fechaCompra', 10, 'date')}</Campo>}
+        {ver('garantiaFin') && <Campo label="Fin de garantía">{txt('garantiaFin', 10, 'date')}</Campo>}
+        {ver('costo') && <Campo label={telefonia ? 'Costo sin IGV' : 'Costo'}>
           <div className="flex gap-2">
             <input type="number" min={0} step="0.01" className="bit-input w-full" value={f.costo} onChange={e => set({ costo: e.target.value })} />
             <div style={{ width: 110, flex: '0 0 auto' }}><Combo value={f.moneda} onChange={v => set({ moneda: String(v) })} opciones={[{ id: 'USD', texto: 'USD' }, { id: 'PEN', texto: 'PEN' }]} /></div>
@@ -758,6 +778,7 @@ function FormActivo({ cat, personas, activo, onClose, onGuardado }: {
             {garantia(f.garantiaFin) && <span style={garantia(f.garantiaFin)!.vencida ? { color: 'var(--bad, #e5484d)' } : undefined}>{garantia(f.garantiaFin)!.texto}</span>}
           </div>
         )}
+        {tipo === 'Hardware' && !virtual && <div className="bit-note" style={{ gridColumn: '1 / -1' }}>Puedes guardar sin serie, compra, garantía o costo: queda con la alerta “Faltan datos” hasta completarlos.</div>}
         <Campo label="Notas" ancho><textarea rows={2} maxLength={1000} className="bit-field sigma-input" value={f.notas} onChange={e => set({ notas: e.target.value })} /></Campo>
       </div>
 

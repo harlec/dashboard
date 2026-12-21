@@ -190,6 +190,41 @@ public partial class PostesSosController(
         return Ok(new { poste = Proyectar(p, DateTime.Now, o, VeContactos), ultimoSmsTexto = VeContactos ? p.UltimoSmsTexto : null, llamadas });
     }
 
+    // Historial de caídas (más de UmbralCaidaMin sin SMS). Hora de Lima; la caída abierta (fin null) sigue en curso.
+    [HttpGet("caidas")]
+    public async Task<IActionResult> Caidas([FromQuery] int dias = 30, [FromQuery] int? poste = null, [FromQuery] string? tipo = null)
+    {
+        var ahora = DateTime.Now;
+        var desde = ahora.AddDays(-Math.Clamp(dias, 1, 366));
+        var q = db.PostesSosCaidas.AsNoTracking().Where(c => c.Fin == null || c.Fin >= desde);
+        if (poste is { } n) q = q.Where(c => c.PosteNumero == n);
+        if (!string.IsNullOrWhiteSpace(tipo)) q = q.Where(c => c.Tipo == tipo);
+        var filas = await q.OrderByDescending(c => c.Inicio).Take(5000).ToListAsync();
+        return Ok(filas.Select(c => new
+        {
+            c.Id, poste = c.PosteNumero, c.Inicio, c.Fin, enCurso = c.Fin is null,
+            duracionMin = (int)((c.Fin ?? ahora) - c.Inicio).TotalMinutes,
+            c.Tipo, c.Motivo,
+            c.SenalInicio, c.BateriaInicio, c.SenalFin, c.BateriaFin, c.BatMinFin,
+            c.LlamadasContestadas, c.LlamadasSinRespuesta,
+        }));
+    }
+
+    // Corrige a mano el tipo de una caída y anota la causa (Mantenimiento ya no lo cambia el cálculo automático)
+    [HttpPut("caidas/{id:int}")]
+    [Authorize(Roles = "admin,ti")]
+    public async Task<IActionResult> MarcarCaida(int id, [FromBody] CaidaMarcaRequest r)
+    {
+        if (r.Tipo is not null && !CaidasReglas.Tipos.Contains(r.Tipo)) return Mal("Tipo: Real, FallaLectura, SoloSms o Mantenimiento");
+        var c = await db.PostesSosCaidas.FindAsync(id);
+        if (c is null) return NotFound();
+        c.Tipo = r.Tipo ?? c.Tipo;
+        c.Motivo = CaidasReglas.Motivo(r.Motivo);
+        await db.SaveChangesAsync();
+        await audit.RegistrarAsync("POSTE_SOS_CAIDA_MARCADA", $"poste_sos_caida:{id}", $"poste {c.PosteNumero}: {c.Tipo}");
+        return Ok(new { c.Id, c.Tipo, c.Motivo });
+    }
+
     [HttpPost]
     [Authorize(Roles = "admin,ti")]
     public Task<IActionResult> Crear([FromBody] PosteSosRequest r) => Guardar(null, r);

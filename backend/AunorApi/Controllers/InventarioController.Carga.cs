@@ -132,7 +132,7 @@ public partial class InventarioController
         string[] texto =
         [
             "Llena una fila por activo en la hoja Carga. No cambies los títulos.",
-            "Obligatorios: Categoría y Sede. En equipos (HW) también fecha de compra, fin de garantía y costo.",
+            "Obligatorios: Categoría y Sede. Si a un equipo le falta marca, modelo, serie, fecha de compra, garantía o costo, se carga igual y queda con la alerta “Faltan datos”.",
             clase is null ? "Plantilla general: todas las categorías." : $"Plantilla de la clase {clase.Nombre}: trae sus atributos (los del final son propios de la clase).",
             "Nombre vacío: se usa el de la categoría. Estado vacío: En uso.",
             "Ubicación: texto libre (km 440+000 · S-N, Vía 3, Sala de equipos…). Área custodia: si el responsable es un área y no una persona.",
@@ -348,13 +348,14 @@ public partial class InventarioController
             if (R.CamposDe(cat).Contains("virtualizacion")) activo.Virtualizacion ??= "Fisico";
             if (activo.Nombre == "") activo.Nombre = cat.Nombre;
             if (await AplicarAtributos(activo, r.Atributos) is { } malAtributo) { Error(malAtributo); continue; }
+            activo.Pendientes = R.Pendientes(activo, cat);
             nuevos.Add((activo, prefijo, correlativo, n));
         }
 
         if (errores.Count > 0)
             return BadRequest(new { error = $"No se cargó nada: hay {errores.Count} error(es). Corrígelos y vuelve a subir el archivo", errores = errores.Take(100) });
 
-        if (soloValidar) return Ok(new { validos = nuevos.Count, soloValidar = true });
+        if (soloValidar) return Ok(new { validos = nuevos.Count, conFaltantes = nuevos.Count(x => x.Activo.Pendientes != null), soloValidar = true });
 
         // Primero los números fijados a mano, para que los automáticos sigan después de ellos
         foreach (var x in nuevos.Where(x => x.Correlativo is not null))
@@ -380,6 +381,6 @@ public partial class InventarioController
         }
         await db.SaveChangesAsync();
         await audit.RegistrarAsync("INVENTARIO_CARGA_MASIVA", null, $"{nuevos.Count} activos desde {Path.GetFileName(archivo.FileName)}");
-        return Ok(new { creados = nuevos.Count });
+        return Ok(new { creados = nuevos.Count, conFaltantes = nuevos.Count(x => x.Activo.Pendientes != null) });
     }
 }

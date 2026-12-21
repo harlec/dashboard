@@ -394,13 +394,14 @@ export function RedesComunicaciones() {
       clave: `${prefijo}${p.etiqueta}`, txt: txt(p.etiqueta, i), estado: 'na' as EstadoCuadro,
       titulo: [`${nombre(p.etiqueta)}: sin monitoreo todavía`, ...infoPunto(p.inventario)].join('\n'), onClick: aInventario(p.inventario),
     }))
+  const textoCaidas = (n?: number | null) => n == null ? 'Caídas en 7 días: —' : n === 0 ? 'Sin caídas en 7 días' : `Caídas en 7 días: ${n}`
   // Postes de monitoreo: con estado si tienen cámara reportando por correo; si no, sin monitoreo
   const chicosMon: Chico[] = (campo?.monitoreo ?? []).map(p => p.estado === 'sin_monitoreo'
     ? sinFuente([p], 'm', e => `Poste de monitoreo ${e}`, e => e)[0]
     : {
         clave: `m${p.etiqueta}`, txt: p.etiqueta, estado: p.estado === 'operativo' ? 'up' : p.estado === 'caido' ? 'down' : 'na',
         titulo: [`Poste de monitoreo ${p.etiqueta}: cámara ${p.estado === 'operativo' ? 'en línea' : p.estado === 'caido' ? 'sin correo reciente' : 'sin datos'}`,
-          `Último correo: ${p.minSinCorreo == null ? 'nunca' : `hace ${corto(p.minSinCorreo)}`}`, ...infoPunto(p.inventario)].join('\n'),
+          `Último correo: ${p.minSinCorreo == null ? 'nunca' : `hace ${corto(p.minSinCorreo)}`}`, textoCaidas(p.caidas7d), ...infoPunto(p.inventario)].join('\n'),
         onClick: aInventario(p.inventario),
       })
   const monConFuente = (campo?.monitoreo ?? []).filter(p => p.estado !== 'sin_monitoreo')
@@ -417,7 +418,7 @@ export function RedesComunicaciones() {
     return {
       clave: `p${p.etiqueta}`, txt, estado: p.estado === 'operativo' ? 'up' : p.estado === 'caido' ? 'down' : 'na',
       titulo: [`Puente ${p.etiqueta}${p.puente ? ` (${p.puente})` : ''}: cámara ${p.estado === 'operativo' ? 'en línea' : p.estado === 'caido' ? 'sin correo reciente' : 'sin datos'}`,
-        `Último correo${p.codigoCorreo ? ` de ${p.codigoCorreo}` : ''}: ${p.minSinCorreo == null ? 'nunca' : `hace ${corto(p.minSinCorreo)}`}`, ...infoPunto(p.inventario)].join('\n'),
+        `Último correo${p.codigoCorreo ? ` de ${p.codigoCorreo}` : ''}: ${p.minSinCorreo == null ? 'nunca' : `hace ${corto(p.minSinCorreo)}`}`, textoCaidas(p.caidas7d), ...infoPunto(p.inventario)].join('\n'),
       onClick: aInventario(p.inventario),
     }
   })

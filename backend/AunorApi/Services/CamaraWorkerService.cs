@@ -30,6 +30,7 @@ public class CamaraWorkerService(
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         log.LogInformation("CamaraWorker iniciado");
+        var completo = true;    // al arrancar se recalculan las caídas de toda la historia
         while (!ct.IsCancellationRequested)
         {
             var intervalo = 15;
@@ -38,7 +39,18 @@ public class CamaraWorkerService(
                 using var db = NuevaDb();
                 var a = await LeerAjustesAsync(db, config);
                 intervalo = a.IntervaloMin;
-                foreach (var c in a.Cuentas) await ProcessAccount(c, a, ct);
+                // Si una cuenta no se pudo leer, sus cámaras parecen calladas sin estarlo: ese grupo no abre caídas
+                var gruposConError = new HashSet<string>();
+                foreach (var c in a.Cuentas)
+                    if (!await ProcessAccount(c, a, ct)) gruposConError.Add(c.Grupo);
+                try
+                {
+                    using var dbc = NuevaDb();
+                    var r = await SincronizarCaidasAsync(dbc, DateTime.UtcNow, completo, gruposConError, ct);
+                    if (r.Nuevas + r.Cerradas > 0) log.LogInformation("Cámaras: {Nuevas} caída(s) nueva(s), {Cerradas} cerrada(s)", r.Nuevas, r.Cerradas);
+                    completo = false;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException) { log.LogError(ex, "Error calculando caídas de cámaras"); }
             }
             catch (Exception ex) when (ex is not OperationCanceledException) { log.LogError(ex, "Error en CamaraWorker"); }
             await Task.Delay(TimeSpan.FromMinutes(Math.Clamp(intervalo, 1, 240)), ct);
@@ -116,7 +128,8 @@ public class CamaraWorkerService(
         }
     }
 
-    private async Task ProcessAccount(Cuenta c, Ajustes a, CancellationToken ct)
+    // Devuelve false si no se pudo leer la cuenta
+    private async Task<bool> ProcessAccount(Cuenta c, Ajustes a, CancellationToken ct)
     {
         try
         {
@@ -133,6 +146,10 @@ public class CamaraWorkerService(
             if (nuevos.Count > 0) ultimoUid[c.Email] = nuevos.Max(u => u.Id);
 
             using var db = NuevaDb();
+            // Cada correo va también a camaras_correos, que se guarda aparte al final (GuardarCorreosAsync)
+            var correos = new List<CaidasReglas.Reporte>();
+            void Registrar(string grupo, string camara, DateTime fecha) => correos.Add(new(grupo, camara, fecha));
+
             foreach (var uid in nuevos)
             {
                 if (ct.IsCancellationRequested) break;
@@ -143,6 +160,7 @@ public class CamaraWorkerService(
                 // Cámara de puente (PTE_CARRIZAL_01): se guarda por su código
                 if (ParsePuente(texto) is { } pte)
                 {
+                    Registrar("puentes", pte, fecha);
                     var hp = await db.CamarasPuentesHeartbeat.FirstOrDefaultAsync(x => x.Codigo == pte, ct);
                     if (hp is null) { hp = new CamaraPuenteHeartbeat { Codigo = pte }; db.CamarasPuentesHeartbeat.Add(hp); }
                     if (hp.UltimoEmail is null || fecha > hp.UltimoEmail)
@@ -160,6 +178,7 @@ public class CamaraWorkerService(
                 // Sin lista de cámaras configurada se aceptan todas
                 if (camId is <= 0 or > 255 || (c.Ids.Count > 0 && !c.Ids.Contains(camId))) continue;
 
+                Registrar("monitoreo", camId.ToString("00"), fecha);
                 var row = await db.CamarasHeartbeat.FirstOrDefaultAsync(x => x.Camara == camId, ct);
                 if (row is null)
                 {
@@ -179,15 +198,85 @@ public class CamaraWorkerService(
                 await hub.Clients.All.SendAsync("CamaraUpdated", camId, fecha, minDesde, minDesde <= OnlineMin, ct);
             }
             await client.DisconnectAsync(true, ct);
+            await GuardarCorreosAsync(correos, ct);
+            return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             log.LogError(ex, "Error en CamaraWorker cuenta {email}", c.Email);
+            return false;
         }
+    }
+
+    // Registro de correos (camaras_correos), con su propio contexto: si falla, se anota en el log y el estado de las
+    // cámaras sigue al día. Al reiniciar se releen correos ya guardados (la búsqueda de Gmail es por día, no por hora):
+    // se descartan los que ya están.
+    async Task GuardarCorreosAsync(List<CaidasReglas.Reporte> correos, CancellationToken ct)
+    {
+        if (correos.Count == 0) return;
+        try
+        {
+            using var db = NuevaDb();
+            DateTime min = correos.Min(x => x.Fecha), max = correos.Max(x => x.Fecha);
+            var ya = (await db.CamarasCorreos.AsNoTracking().Where(x => x.Fecha >= min && x.Fecha <= max)
+                    .Select(x => new { x.Grupo, x.Camara, x.Fecha }).ToListAsync(ct))
+                .Select(x => new CaidasReglas.Reporte(x.Grupo, x.Camara, x.Fecha)).ToHashSet();
+            foreach (var r in correos.Distinct().Where(ya.Add))
+                db.CamarasCorreos.Add(new CamaraCorreo { Grupo = r.Grupo, Camara = r.Equipo, Fecha = r.Fecha });
+            await db.SaveChangesAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { log.LogError(ex, "Error guardando el registro de correos de cámaras"); }
     }
 
     // Igual que el sistema anterior (PHP): una cámara está en línea si su último correo tiene 90 min o menos
     public const int OnlineMin = 90;
+
+    // ── Historial de caídas (camaras_caidas) ──
+    // Caída = más de 90 min entre dos correos seguidos de la cámara: va del último correo antes del silencio (Inicio) al
+    // primero después (Fin). Se calcula a partir de camaras_correos (ver CaidasReglas, que también decide el tipo) en cada
+    // lectura: los últimos 2 días y desde la caída abierta más antigua; al arrancar, toda la historia.
+    // El último correo de cada cámara (heartbeat) cuenta como un correo más: así una cámara que dejó de mandar antes de
+    // existir el registro también queda con su caída abierta.
+    public static async Task<(int Nuevas, int Cerradas)> SincronizarCaidasAsync(AppDbContext db, DateTime ahora, bool completo,
+        IReadOnlySet<string> gruposConError, CancellationToken ct = default)
+    {
+        var abiertas = await db.CamarasCaidas.Where(c => c.Fin == null).Select(c => c.Inicio).ToListAsync(ct);
+        var desde = completo ? DateTime.MinValue : abiertas.Append(ahora.AddDays(-2)).Min();
+
+        var reportes = (await db.CamarasCorreos.AsNoTracking().Where(x => x.Fecha >= desde)
+                .Select(x => new { x.Grupo, x.Camara, x.Fecha }).ToListAsync(ct))
+            .Select(x => new CaidasReglas.Reporte(x.Grupo, x.Camara, x.Fecha)).ToList();
+        reportes.AddRange((await db.CamarasHeartbeat.AsNoTracking().Where(h => h.UltimoEmail >= desde).ToListAsync(ct))
+            .Select(h => new CaidasReglas.Reporte("monitoreo", h.Camara.ToString("00"), h.UltimoEmail!.Value)));
+        reportes.AddRange((await db.CamarasPuentesHeartbeat.AsNoTracking().Where(h => h.UltimoEmail >= desde).ToListAsync(ct))
+            .Select(h => new CaidasReglas.Reporte("puentes", h.Codigo, h.UltimoEmail!.Value)));
+
+        // Si una cuenta no se pudo leer, sus cámaras parecen calladas sin estarlo: ese grupo no abre caídas
+        var calculadas = CaidasReglas.Calcular(reportes.Distinct(), OnlineMin, ahora, (grupo, _) => !gruposConError.Contains(grupo));
+
+        var existentes = (await db.CamarasCaidas.Where(c => c.Fin == null || c.Inicio >= desde).ToListAsync(ct))
+            .ToDictionary(c => (c.Grupo, c.Camara, c.Inicio));
+        int nuevas = 0, cerradas = 0;
+        foreach (var c in calculadas)
+        {
+            if (existentes.Remove((c.Grupo, c.Equipo, c.Inicio), out var e))
+            {
+                if (e.Fin is null && c.Fin is not null) cerradas++;
+                e.Fin = c.Fin;
+                if (CaidasReglas.EsAutomatico(e.Tipo)) e.Tipo = c.Tipo;
+            }
+            else
+            {
+                db.CamarasCaidas.Add(new CamaraCaida { Grupo = c.Grupo, Camara = c.Equipo, Inicio = c.Inicio, Fin = c.Fin, Tipo = c.Tipo, Creado = ahora });
+                nuevas++;
+            }
+        }
+        // Abierta que ya no sale en el cálculo (la cámara ya no se acepta en la cuenta): se descarta. Las de un grupo que no
+        // se pudo leer se dejan como están.
+        db.CamarasCaidas.RemoveRange(existentes.Values.Where(e => e.Fin is null && !gruposConError.Contains(e.Grupo)));
+        await db.SaveChangesAsync(ct);
+        return (nuevas, cerradas);
+    }
 
     // Todo el texto del correo: cuerpo de texto, HTML y cualquier parte de texto o adjunto (MimeKit ya decodifica
     // base64 y quoted-printable). El sistema anterior buscaba "CAM_MON_" también en las partes base64.

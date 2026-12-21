@@ -103,6 +103,8 @@ public class InvActivo
     public string? Atributos { get; set; }       // JSON con los atributos de la clase que no tienen columna propia
     public bool PosibleDuplicado { get; set; }   // mismo número de línea o serie que otro, o marcado REPETIDO
     public string? CustodioArea { get; set; }    // custodio cuando es un área y no una persona
+    public string? Pendientes { get; set; }      // datos que faltan, separados por coma (InventarioReglas.Pendientes); null = completo
+    public string? Revision { get; set; }        // avisos por revisar, JSON [{campos:[], nota}] (InventarioReglas.LeerRevision)
     public int CreadoPorUsuarioId { get; set; }
     public DateTime CreadoEn { get; set; }
     public DateTime ModificadoEn { get; set; }

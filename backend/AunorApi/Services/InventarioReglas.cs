@@ -73,6 +73,50 @@ public static partial class InventarioReglas
         _ => true,
     }).ToArray();
 
+    // ── Alertas (ver InventarioController.Alertas.cs) ──
+    public static readonly IReadOnlyDictionary<string, string> NombrePendiente = new Dictionary<string, string>
+    {
+        ["marca"] = "marca", ["modelo"] = "modelo", ["serie"] = "número de serie", ["fechaCompra"] = "fecha de compra",
+        ["garantiaFin"] = "fin de garantía", ["costo"] = "costo", ["host"] = "host físico",
+    };
+
+    /// <summary>Datos que le faltan al activo, separados por coma. null = completo, retirado o de una categoría que no los pide.</summary>
+    public static string? Pendientes(InvActivo a, InvCategoria c)
+    {
+        if (a.Estado == Retirado) return null;
+        var visibles = CamposDe(c);
+        string[] pide = EsVirtual(a.Virtualizacion) ? ["host"]
+            : (c.Tipo switch
+            {
+                "Hardware" => ["marca", "modelo", "serie", "fechaCompra", "garantiaFin", "costo"],
+                "Network" or "Power" => new[] { "marca", "modelo", "serie" },
+                _ => [],
+            }).Where(visibles.Contains).ToArray();
+        var faltan = pide.Where(k => k switch
+        {
+            "marca" => string.IsNullOrWhiteSpace(a.Marca), "modelo" => string.IsNullOrWhiteSpace(a.Modelo), "serie" => string.IsNullOrWhiteSpace(a.Serie),
+            "fechaCompra" => a.FechaCompra is null, "garantiaFin" => a.GarantiaFin is null, "costo" => a.Costo is null,
+            _ => a.HostId is null,
+        }).ToArray();
+        return faltan.Length == 0 ? null : string.Join(',', faltan);
+    }
+
+    // Campos: los del historial (estado, ip, sede, host…) cuyo cambio resuelve el aviso
+    public record NotaRevision(string[] Campos, string Nota);
+    static readonly System.Text.Json.JsonSerializerOptions OpcionesJson = new(System.Text.Json.JsonSerializerDefaults.Web);
+
+    public static List<NotaRevision> LeerRevision(string? json) => string.IsNullOrWhiteSpace(json) ? []
+        : System.Text.Json.JsonSerializer.Deserialize<List<NotaRevision>>(json, OpcionesJson) ?? [];
+
+    /// <summary>Quita los avisos que se resuelven con alguno de los campos que cambiaron.</summary>
+    public static string? QuitarRevision(string? json, IEnumerable<string> cambiados)
+    {
+        var notas = LeerRevision(json);
+        var quedan = notas.Where(n => !n.Campos.Any(cambiados.Contains)).ToList();
+        return quedan.Count == notas.Count ? json : quedan.Count == 0 ? null
+            : System.Text.Json.JsonSerializer.Serialize(quedan, OpcionesJson);
+    }
+
     public const string CamposLineaMovil = "instaladoEn,responsable,numeroLinea,operador,plan,centroCosto,costo";
 
     public static string[] CamposDe(InvCategoria c) =>

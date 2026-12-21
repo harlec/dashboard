@@ -11,6 +11,7 @@ export interface CamaraCampo extends Base { estado: 'operativo' | 'caido' | 'sin
 export interface PuntoCampo extends Base {
   estado: 'operativo' | 'caido' | 'sin_datos' | 'sin_monitoreo'; minSinCorreo?: number | null; puente?: string | null
   codigoCorreo?: string | null   // puentes: código que manda la cámara por correo (ej. PTE_CARRIZAL_01)
+  caidas7d?: number | null       // caídas (más de 90 min sin correo) en los últimos 7 días
 }
 export interface ComunicacionesCampo {
   ahora: string

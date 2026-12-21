@@ -24,6 +24,9 @@ public class PostesSosOpciones
     public int RecheckVivoSinSmsMin { get; set; } = 180;     // vivo sin SMS: ya se sabe que contesta, se confirma cada 3 h
     public int LlamadasPerfil { get; set; } = 20;            // perfil de respuesta: últimas N llamadas contestadas
     public int MinLlamadasPerfil { get; set; } = 5;          // con menos, no hay perfil (se usa la regla general)
+    // Historial de caídas (PosteSosCaida): dos SMS seguidos sin llegar. Un solo SMS perdido (90–150 min) es lo normal en
+    // varios postes y casi nunca alcanza a verificarse con llamada: no se cuenta como caída.
+    public int UmbralCaidaMin { get; set; } = 150;
 }
 
 public readonly record struct LecturaSms(int? Poste, int? Senal, decimal? Bateria, decimal? BatMax = null, decimal? BatMin = null);

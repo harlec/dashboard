@@ -13,6 +13,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<Incidente>       Incidentes        { get; set; }
     public DbSet<CamaraHeartbeat> CamarasHeartbeat  { get; set; }
     public DbSet<CamaraPuenteHeartbeat> CamarasPuentesHeartbeat { get; set; }
+    public DbSet<CamaraCaida>     CamarasCaidas     { get; set; }
+    public DbSet<CamaraCorreo>    CamarasCorreos    { get; set; }
     public DbSet<Usuario>         Usuarios          { get; set; }
     public DbSet<Configuracion>   Configuraciones   { get; set; }
     public DbSet<Mantenimiento>   Mantenimientos    { get; set; }
@@ -47,6 +49,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<PosteSos>          PostesSos          { get; set; }
     public DbSet<PosteSosLlamada>   PostesSosLlamadas  { get; set; }
     public DbSet<PosteSosSms>       PostesSosSms       { get; set; }
+    public DbSet<PosteSosCaida>     PostesSosCaidas    { get; set; }
     public DbSet<NetDevice>         NetDevices         { get; set; }
     public DbSet<NetLink>           NetLinks           { get; set; }
     public DbSet<NetSample>         NetSamples         { get; set; }
@@ -134,6 +137,30 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(x => x.Actualizado).HasColumnName("actualizado");
         });
 
+        m.Entity<CamaraCaida>(e => {
+            e.ToTable("camaras_caidas");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.Grupo).HasColumnName("grupo").HasMaxLength(20);
+            e.Property(x => x.Camara).HasColumnName("camara").HasMaxLength(60);
+            e.Property(x => x.Inicio).HasColumnName("inicio");
+            e.Property(x => x.Fin).HasColumnName("fin");
+            e.Property(x => x.Tipo).HasColumnName("tipo").HasMaxLength(20);
+            e.Property(x => x.Motivo).HasColumnName("motivo").HasMaxLength(500);
+            e.Property(x => x.Creado).HasColumnName("creado");
+            e.HasIndex(x => new { x.Grupo, x.Camara, x.Inicio }).IsUnique();
+        });
+
+        m.Entity<CamaraCorreo>(e => {
+            e.ToTable("camaras_correos");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.Grupo).HasColumnName("grupo").HasMaxLength(20);
+            e.Property(x => x.Camara).HasColumnName("camara").HasMaxLength(60);
+            e.Property(x => x.Fecha).HasColumnName("fecha");
+            e.HasIndex(x => new { x.Grupo, x.Camara, x.Fecha }).IsUnique();
+        });
+
         m.Entity<Usuario>(e => {
             e.ToTable("usuarios");
             e.HasKey(x => x.Id);
@@ -192,6 +219,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.ToTable("PosteSosLlamada");
             e.HasOne<PosteSos>().WithMany().HasForeignKey(x => x.PosteNumero).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(x => new { x.PosteNumero, x.Fecha });
+        });
+        m.Entity<PosteSosCaida>(e => {
+            e.ToTable("PosteSosCaida");
+            e.Property(x => x.Tipo).HasMaxLength(20); e.Property(x => x.Motivo).HasMaxLength(500);
+            e.Property(x => x.BateriaInicio).HasPrecision(4, 1); e.Property(x => x.BateriaFin).HasPrecision(4, 1);
+            e.Property(x => x.BatMinFin).HasPrecision(4, 1);
+            e.HasOne<PosteSos>().WithMany().HasForeignKey(x => x.PosteNumero).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.PosteNumero, x.Inicio }).IsUnique();
         });
 
         // ── Inventario de activos (sqlserver/migration_inventario.sql) ──

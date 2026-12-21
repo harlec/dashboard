@@ -23,7 +23,7 @@ export function CargaMasiva({ cat, claseInicial = 0, onClose, onCargado }: {
     setSubiendo(true); setErr(''); setErrores([]); setOk('')
     try {
       const r = await inventarioApi.importar(archivo, soloValidar)
-      if (r.validos != null) setOk(`Todo correcto: ${r.validos} fila(s) listas para cargar.`)
+      if (r.validos != null) setOk(`Todo correcto: ${r.validos} fila(s) listas para cargar.${r.conFaltantes ? ` ${r.conFaltantes} quedarán con la alerta “Faltan datos”.` : ''}`)
       else if (r.creados != null) onCargado(r.creados)
       else { setErr(r.error ?? 'No se pudo cargar el archivo'); setErrores(r.errores ?? []) }
     } catch (e) { setErr((e as Error).message) } finally { setSubiendo(false) }

@@ -21,9 +21,9 @@ public partial class InventarioController
     public async Task<IActionResult> Exportar(
         [FromQuery] string? q, [FromQuery] string? tipo, [FromQuery] int? sedeId, [FromQuery] int? categoriaId,
         [FromQuery] string? estado, [FromQuery] int? personaId, [FromQuery] string? operador,
-        [FromQuery] int? claseId, [FromQuery] string? criticidad)
+        [FromQuery] int? claseId, [FromQuery] string? criticidad, [FromQuery] string? alerta = null)
     {
-        var filas = await ConRelaciones(Filtrar(q, tipo, sedeId, categoriaId, estado, personaId, operador, claseId, criticidad))
+        var filas = await ConRelaciones(Filtrar(q, tipo, sedeId, categoriaId, estado, personaId, operador, claseId, criticidad, alerta))
             .OrderBy(x => x.Codigo).Take(20000).ToListAsync();
         var clases = await db.InvClases.AsNoTracking().OrderBy(x => x.Orden).ToListAsync();
         var hosts = await CodigosDeHost(filas);
@@ -39,7 +39,7 @@ public partial class InventarioController
             resumen.Cell(1, 1).Value = "Inventario de TI";
             resumen.Cell(1, 1).Style.Font.Bold = true; resumen.Cell(1, 1).Style.Font.FontSize = 14;
             resumen.Cell(2, 1).Value = $"Exportado el {DateTime.Now:dd/MM/yyyy HH:mm} por {NombreUsuario}";
-            resumen.Cell(3, 1).Value = $"Filtros: {await DescribirFiltros(q, sedeId, categoriaId, estado, personaId, criticidad)}";
+            resumen.Cell(3, 1).Value = $"Filtros: {await DescribirFiltros(q, sedeId, categoriaId, estado, personaId, criticidad)}{(string.IsNullOrWhiteSpace(alerta) ? "" : " · con alertas")}";
             resumen.Cell(5, 1).Value = "Hoja"; resumen.Cell(5, 2).Value = "Elementos";
             resumen.Range(5, 1, 5, 2).Style.Font.Bold = true;
             var r = 6;
@@ -137,6 +137,8 @@ public partial class InventarioController
         foreach (var k in otrasJson) cols.Add(new(k, a => json[a.Id]?[k]?.ToString()));
         cols.AddRange([
             new("Posible duplicado", a => a.PosibleDuplicado ? "Sí" : null),
+            new("Datos faltantes", a => a.Pendientes is null ? null : string.Join(", ", a.Pendientes.Split(',').Select(k => R.NombrePendiente.GetValueOrDefault(k, k)))),
+            new("Por revisar", a => a.Revision is null ? null : string.Join(" / ", R.LeerRevision(a.Revision).Select(n => n.Nota))),
             new("Alta", a => a.CreadoEn), new("Última modificación", a => a.ModificadoEn), new("Notas", a => a.Notas),
         ]);
 

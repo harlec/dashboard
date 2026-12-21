@@ -86,16 +86,20 @@ public partial class InventarioController(AppDbContext db, AuditService audit, I
     }
 
     // ─────────────────────────── Activos ───────────────────────────
+    // alerta: "revisar" (avisos), "faltan" (datos incompletos) o "todas"; incluye retirados, que también pueden tener avisos.
     // estado: vacío = vigentes (sin retirados), "todos" = incluye retirados. personaId 0 = sin custodio.
     IQueryable<InvActivo> Filtrar(string? q, string? tipo, int? sedeId, int? categoriaId, string? estado, int? personaId, string? operador = null,
-        int? claseId = null, string? criticidad = null)
+        int? claseId = null, string? criticidad = null, string? alerta = null)
     {
         var r = db.InvActivos.AsNoTracking().Where(x => !x.Eliminado);
         if (!string.IsNullOrWhiteSpace(tipo))   r = r.Where(x => x.Categoria.Tipo == tipo);
         if (claseId is { } k)                   r = r.Where(x => x.Categoria.ClaseId == k);
         if (sedeId is { } s)                    r = r.Where(x => x.SedeId == s);
         if (categoriaId is { } c)               r = r.Where(x => x.CategoriaId == c);
-        if (string.IsNullOrWhiteSpace(estado))  r = r.Where(x => x.Estado != R.Retirado);
+        if (alerta == "revisar")                r = r.Where(x => x.Revision != null);
+        else if (alerta == "faltan")            r = r.Where(x => x.Pendientes != null);
+        else if (alerta == "todas")             r = r.Where(x => x.Revision != null || x.Pendientes != null);
+        if (string.IsNullOrWhiteSpace(estado)) { if (string.IsNullOrWhiteSpace(alerta)) r = r.Where(x => x.Estado != R.Retirado); }
         else if (estado != EstadoTodos)         r = r.Where(x => x.Estado == estado);
         if (!string.IsNullOrWhiteSpace(criticidad)) r = r.Where(x => x.Criticidad == criticidad);
         if (personaId == 0)                     r = r.Where(x => x.PersonaId == null && x.CustodioArea == null);
@@ -135,6 +139,8 @@ public partial class InventarioController(AppDbContext db, AuditService audit, I
         x.Estado, x.Criticidad, x.Marca, x.Modelo, x.Serie, x.Hostname, x.Ip, x.Mac, x.CodigoInventario,
         x.FechaCompra, x.GarantiaFin, x.Costo, x.Moneda, x.Notas, x.CentroCosto, x.NumeroLinea, x.PlanTarifario,
         x.Dominio, x.Virtualizacion, x.HostId, x.InstaladoEnId, x.Operador,
+        pendientes = (x.Pendientes ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(k => R.NombrePendiente.GetValueOrDefault(k, k)),
+        revision = R.LeerRevision(x.Revision).Select(n => n.Nota),
     };
 
     // Orden de la vista por clase: una columna propia, un atributo del JSON o "instalado en". null = orden por defecto.
@@ -210,11 +216,11 @@ public partial class InventarioController(AppDbContext db, AuditService audit, I
     public async Task<IActionResult> Activos(
         [FromQuery] string? q, [FromQuery] string? tipo, [FromQuery] int? sedeId, [FromQuery] int? categoriaId,
         [FromQuery] string? estado, [FromQuery] int? personaId, [FromQuery] string? operador,
-        [FromQuery] int? claseId, [FromQuery] string? criticidad, [FromQuery] string? orden, [FromQuery] string? dir,
+        [FromQuery] int? claseId, [FromQuery] string? criticidad, [FromQuery] string? orden, [FromQuery] string? dir, [FromQuery] string? alerta,
         [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
     {
         pageSize = Math.Clamp(pageSize, 1, 100); page = Math.Max(1, page);
-        var query = Filtrar(q, tipo, sedeId, categoriaId, estado, personaId, operador, claseId, criticidad);
+        var query = Filtrar(q, tipo, sedeId, categoriaId, estado, personaId, operador, claseId, criticidad, alerta);
         var total = await query.CountAsync();
         // Lo que coincide por código o número exacto va primero; después, lo instalado en ello
         var t = q?.Trim() ?? "";
@@ -248,21 +254,12 @@ public partial class InventarioController(AppDbContext db, AuditService audit, I
         if (r.Costo is < 0 or > 9_999_999_999m) return "El costo no es válido";
         if (r.FechaCompra?.Date > DateTime.Today) return "La fecha de compra no puede ser futura";
         if (r.FechaCompra is { } fc && r.GarantiaFin is { } gf && gf.Date < fc.Date) return "El fin de garantía no puede ser anterior a la compra";
-        // Un equipo de hardware necesita su historial: antigüedad, vigencia de garantía y valor
         if (r.Dominio?.Length > 100) return "El dominio admite hasta 100 caracteres";
         if (r.Virtualizacion is not null && !R.Virtualizaciones.ContainsKey(r.Virtualizacion)) return "Tipo de servidor inválido";
         if (r.HostId is { } host && R.EsVirtual(r.Virtualizacion)
             && !await db.InvActivos.AnyAsync(x => x.Id == host && !x.Eliminado && x.Virtualizacion == "Fisico"))
             return "El host debe ser un servidor físico registrado";
-        // Un campo que la categoría oculta no se exige
-        var cat = await db.InvCategorias.AsNoTracking().FirstOrDefaultAsync(x => x.Id == r.CategoriaId);
-        if (cat?.Tipo == "Hardware" && !R.EsVirtual(r.Virtualizacion))
-        {
-            var visibles = R.CamposDe(cat);
-            if (r.FechaCompra is null && visibles.Contains("fechaCompra")) return "En equipos la fecha de compra es obligatoria (da la antigüedad)";
-            if (r.GarantiaFin is null && visibles.Contains("garantiaFin")) return "En equipos el fin de garantía es obligatorio";
-            if (r.Costo is null && visibles.Contains("costo")) return "En equipos el costo es obligatorio";
-        }
+        // Serie, compra, garantía o costo vacíos no impiden guardar: el activo queda con la alerta de datos faltantes
         return null;
     }
 
@@ -343,6 +340,7 @@ public partial class InventarioController(AppDbContext db, AuditService audit, I
         if (R.CamposDe(cat).Contains("virtualizacion")) activo.Virtualizacion ??= "Fisico";
         if (activo.Nombre == "") activo.Nombre = cat.Nombre;   // sin nombre propio, el de la categoría
         if (await AplicarAtributos(activo, r.Atributos) is { } ea) return Mal(ea);
+        activo.Pendientes = R.Pendientes(activo, cat);
 
         // El índice único protege de dos altas simultáneas; si chocan, se toma el siguiente número
         for (var intento = 1; ; intento++)
@@ -385,6 +383,7 @@ public partial class InventarioController(AppDbContext db, AuditService audit, I
         if (await AplicarAtributos(activo, r.Atributos) is { } ea) return Mal(ea);
         activo.ModificadoEn = DateTime.Now;
         await RegistrarCambios(activo, antes);
+        activo.Pendientes = R.Pendientes(activo, cat!);
         await MarcarDuplicados(activo.Id, activo.NumeroLinea, activo.Serie, lineaAntes, serieAntes);
         await db.SaveChangesAsync();
         await audit.RegistrarAsync("INVENTARIO_MODIFICADO", $"activo:{id}", activo.Codigo);
@@ -413,7 +412,7 @@ public partial class InventarioController(AppDbContext db, AuditService audit, I
     {
         var hoy = DateTime.Today;
         var filas = await db.InvActivos.AsNoTracking().Where(x => !x.Eliminado)
-            .Select(x => new { x.Estado, x.Criticidad, x.PersonaId, x.GarantiaFin, Tipo = x.Categoria.Tipo, Categoria = x.Categoria.Nombre, Sede = x.Sede.Nombre })
+            .Select(x => new { x.Estado, x.Criticidad, x.PersonaId, x.GarantiaFin, x.Pendientes, x.Revision, Tipo = x.Categoria.Tipo, Categoria = x.Categoria.Nombre, Sede = x.Sede.Nombre })
             .ToListAsync();
         static object[] Conteo(IEnumerable<string> claves) =>
             claves.GroupBy(k => k).OrderByDescending(g => g.Count()).ThenBy(g => g.Key)
@@ -427,6 +426,8 @@ public partial class InventarioController(AppDbContext db, AuditService audit, I
             sinResponsable = vigentes.Count(x => x.PersonaId == null),
             garantiaVencida = vigentes.Count(x => x.GarantiaFin < hoy),
             garantiaPorVencer = vigentes.Count(x => x.GarantiaFin >= hoy && x.GarantiaFin <= hoy.AddDays(90)),
+            porRevisar = filas.Count(x => x.Revision != null),
+            conFaltantes = filas.Count(x => x.Pendientes != null),
             porSede = Conteo(vigentes.Select(x => x.Sede)),
             porTipo = Conteo(vigentes.Select(x => R.NombreTipo.GetValueOrDefault(x.Tipo, x.Tipo))),
             porCategoria = Conteo(vigentes.Select(x => x.Categoria)),
@@ -614,7 +615,7 @@ public partial class InventarioController(AppDbContext db, AuditService audit, I
                 else if (id is null)   // sin elegir: la clase habitual de su tipo
                     e.ClaseId = await db.InvClases.Where(x => x.Clave == R.ClasePorTipo(tipo)).Select(x => (int?)x.Id).FirstOrDefaultAsync();
                 e.Tipo = tipo; e.Codigo = codigo; e.Nombre = nombre; e.Activo = r.Activo ?? e.Activo;
-                if (id is null) db.InvCategorias.Add(e);
+                if (id is null) db.InvCategorias.Add(e); else await RecalcularPendientes(e);
                 break;
             }
             default: return NotFound();
