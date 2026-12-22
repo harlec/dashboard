@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { api, type EquipoLive, type EstacionLive, type ViaConteo } from '../api/client'
+import { api, type ArubaSwitch, type EquipoLive, type EstacionLive, type ViaConteo } from '../api/client'
 import { severidadDac as severidadDacBase } from '../lib/dac'
 
 // Matriz "Equipos en campo" del Muro NOC (NocMuro.tsx) como componente
 // autocontenido para la página Vías: misma forma (estaciones × tipo de equipo ×
-// vía + fila DAC + fila PMV), mismos colores y el mismo switch "Resaltar solo
+// vía, incluido el switch de vía + fila DAC + fila PMV), mismos colores y el mismo switch "Resaltar solo
 // fallas" (misma clave de localStorage, así que la preferencia se comparte).
 // Pide el % de discrepancia DAC por su cuenta (última hora, refresco cada minuto).
 
@@ -62,6 +62,7 @@ const FILAS_TIPO = [
   { tipo: 'Display Tarifario', label: 'Display tarif.' },
   { tipo: 'Camara OCR', label: 'Cámara OCR' },
   { tipo: 'Cámara Validación', label: 'Cámara valid.' },
+  { tipo: 'Switch', label: 'Switch' },   // switch de vía (Admin > Equipos, tipo Switch)
 ] as const
 
 const fmtDur = (min: number) => {
@@ -76,6 +77,18 @@ const tooltipEquipo = (eq: { nombre: string; ultimoEstado?: string; latenciaMs?:
   const inc = eq.incMin != null ? ` · Inc: ${fmtDur(eq.incMin)}` : ''
   return `${eq.nombre} — ${estado}${lat}${inc}`
 }
+// Lo que dice Aruba Central del switch de vía, para el tooltip
+const fmtUptime = (ms: number) => {
+  const d = Math.floor(ms / 86_400_000), h = Math.floor(ms % 86_400_000 / 3_600_000)
+  return d > 0 ? `${d}d ${h}h` : `${h}h ${Math.floor(ms % 3_600_000 / 60_000)}m`
+}
+const textoAruba = (a: ArubaSwitch) => [
+  `Aruba: ${a.estado ?? 'sin estado'}`,
+  a.uptimeMs != null && a.enLinea ? `encendido ${fmtUptime(a.uptimeMs)}` : '',
+  a.salud ? `salud ${a.salud}` : '',
+  a.modelo ?? '', a.firmware ? `fw ${a.firmware}` : '',
+].filter(Boolean).join(' · ')
+
 const severidadDac = (v: ViaConteo): 'up' | 'degraded' | 'down' => {
   const s = severidadDacBase(v)
   return s === 'critico' ? 'down' : s === 'warn' ? 'degraded' : 'up'
@@ -105,6 +118,16 @@ export function MatrizEquipos({ estaciones, onEquipoClick, rowH = 32, titulo = '
 
   useEffect(() => {
     const cargar = () => { api.discrepanciasVias('1h').then(setVias).catch(() => {}) }
+    cargar()
+    const id = setInterval(cargar, 60_000)
+    return () => clearInterval(id)
+  }, [])
+  // Estado de los switches según Aruba Central (si está configurado), por id de equipo
+  const [aruba, setAruba] = useState<Map<number, ArubaSwitch>>(new Map())
+  useEffect(() => {
+    const cargar = () => {
+      api.arubaSwitches().then(r => setAruba(new Map(r.porEquipo.map(x => [x.equipoId, x.aruba])))).catch(() => {})
+    }
     cargar()
     const id = setInterval(cargar, 60_000)
     return () => clearInterval(id)
@@ -157,7 +180,11 @@ export function MatrizEquipos({ estaciones, onEquipoClick, rowH = 32, titulo = '
         const eq = via.equipos.find(e => e.tipoNombre === tipo)
         if (!eq) return chipDe('na', soloFallas, via.numero, `${tipo} ${via.numero} — no instalado`)
         if (!eq.monitorear) return chipDe('na', soloFallas, via.numero, `${eq.nombre} — deshabilitado (no se monitorea)`)
-        return chipDe(eq.ultimoEstado === 'DOWN' ? 'down' : 'up', soloFallas, via.numero, tooltipEquipo(eq),
+        // Switch: el estado lo da el ping; si responde pero Aruba Central lo ve fuera de línea, queda degradado
+        const a = tipo === 'Switch' ? aruba.get(eq.id) : undefined
+        const caido = eq.ultimoEstado === 'DOWN'
+        return chipDe(caido ? 'down' : a && !a.enLinea ? 'degraded' : 'up', soloFallas, via.numero,
+          a ? `${tooltipEquipo(eq)}\n${textoAruba(a)}` : tooltipEquipo(eq),
           () => onEquipoClick(eq), transiciones.get(eq.id))
       }))
 
@@ -189,7 +216,7 @@ export function MatrizEquipos({ estaciones, onEquipoClick, rowH = 32, titulo = '
         latencia: lats.length ? Math.round(lats.reduce((s, n) => s + n, 0) / lats.length) : null,
         filas,
       }
-    }), [estaciones, viasPorVia, soloFallas, transiciones, onEquipoClick])
+    }), [estaciones, viasPorVia, soloFallas, transiciones, onEquipoClick, aruba])
 
   const leyenda = (color: string, txt: string, borde?: boolean) => (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

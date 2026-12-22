@@ -138,6 +138,9 @@ builder.Services.AddHostedService<CamaraWorkerService>();
 builder.Services.AddHostedService<EnlaceMonitorService>();
 builder.Services.AddHostedService<TelegramQueueWorker>();
 builder.Services.AddHostedService<ServicioCheckWorkerService>();
+builder.Services.AddSingleton<ArubaCentralService>();   // switches desde Aruba Central (New Central / GreenLake)
+builder.Services.AddSingleton<GreenLakeService>();      // garantía, fabricación y suscripción desde HPE GreenLake
+builder.Services.AddHostedService(sp => sp.GetRequiredService<ArubaCentralService>());
 // Monitoreo de saturación de red (firewalls WAN): clientes por marca + alertas + sondeo
 builder.Services.AddSingleton<IDeviceClient, PaloAltoClient>();
 builder.Services.AddSingleton<NetAlertaService>();

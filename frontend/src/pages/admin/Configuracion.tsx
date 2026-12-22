@@ -1,4 +1,4 @@
-import { CheckIcon, PlayIcon, XMarkIcon, PaintBrushIcon, SignalIcon, BellIcon, ChartBarSquareIcon, EnvelopeIcon, SpeakerWaveIcon, PuzzlePieceIcon, EllipsisHorizontalIcon, PhoneArrowUpRightIcon, VideoCameraIcon } from '@heroicons/react/24/outline'
+import { CheckIcon, PlayIcon, XMarkIcon, PaintBrushIcon, SignalIcon, BellIcon, ChartBarSquareIcon, EnvelopeIcon, SpeakerWaveIcon, PuzzlePieceIcon, EllipsisHorizontalIcon, PhoneArrowUpRightIcon, VideoCameraIcon, ServerStackIcon } from '@heroicons/react/24/outline'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Field, Input } from '../../components/admin/FormModal'
 import { PostesSosConfig } from '../../components/admin/PostesSosConfig'
@@ -48,6 +48,13 @@ const LABELS: Record<string, { label: string; desc: string; type?: string }> = {
   camaras_puentes_cuenta2:     { label: 'Puentes · 2. Segundo correo', desc: 'Gmail que recibe el resto de cámaras de puentes. Da igual qué cámara va a cuál: se toman todas las que lleguen' },
   camaras_puentes_password2:   { label: 'Puentes · Contraseña de aplicación del segundo correo', desc: 'Contraseña de aplicación de 16 letras del segundo Gmail', type: 'password' },
   camaras_puentes_asunto:      { label: 'Puentes · Asunto de los correos', desc: 'Vacío (recomendado) = vale cualquier correo que traiga el código PTE_… (alarma, correo de mantenimiento o prueba). Si pones un texto, solo se leen los correos cuyo asunto lo contiene' },
+  aruba_central_url:   { label: '1. Dirección de la API', desc: 'Clúster de New Central: el código (en esta cuenta, us5) o https://us5.api.central.arubanetworks.com. No es la dirección del token (sso.common.cloud.hpe.com)' },
+  aruba_client_id:     { label: '2. Client ID', desc: 'De las credenciales de API creadas en HPE GreenLake para el servicio HPE Aruba Networking Central' },
+  aruba_client_secret: { label: '3. Client Secret', desc: 'Se muestra una sola vez al crear las credenciales en GreenLake. Si se pierde, hay que generar uno nuevo', type: 'password' },
+  greenlake_emisor:        { label: 'GreenLake · 1. URL del emisor', desc: 'Del cliente de API personal creado con el servicio "La plataforma GreenLake y la mayoría de los servicios" (otro cliente, no el de Central). Sirve para traer garantía, fecha de fabricación, número de pieza y suscripción' },
+  greenlake_client_id:     { label: 'GreenLake · 2. Client ID', desc: 'Client ID de ese cliente de API de la plataforma GreenLake' },
+  greenlake_client_secret: { label: 'GreenLake · 3. Client Secret', desc: 'Se muestra una sola vez al crear el cliente en GreenLake', type: 'password' },
+  aruba_intervalo_min: { label: 'Cada cuántos minutos consultar', desc: 'Minutos entre lecturas de Aruba Central (por defecto 2; hay un límite de consultas por hora)' },
   consolidado_conn:  { label: 'Consolidado (OCR/Discrepancias) — Cadena de conexión', desc: 'Cadena de conexión SQL Server a la base externa "Consolidado" usada por OCR Placas y Discrepancias. Ej: Server=host,1433;Database=nombre;User Id=usuario;Password=clave;TrustServerCertificate=True', type: 'password' },
 }
 
@@ -76,6 +83,10 @@ export function AdminConfiguracion() {
   const [testCamResult, setTestCamResult] = useState<{ ok: boolean; message: string } | null>(null)
   const [testingPte, setTestingPte] = useState(false)
   const [testPteResult, setTestPteResult] = useState<{ ok: boolean; message: string } | null>(null)
+  const [testingGl, setTestingGl] = useState(false)
+  const [testGlResult, setTestGlResult] = useState<{ ok: boolean; message: string } | null>(null)
+  const [testingAruba, setTestingAruba] = useState(false)
+  const [testArubaResult, setTestArubaResult] = useState<{ ok: boolean; message: string } | null>(null)
   const [testingReporte, setTestingReporte] = useState(false)
   const [testReporteResult, setTestReporteResult] = useState<{ ok: boolean; message: string } | null>(null)
   const [testingReporteDisc, setTestingReporteDisc] = useState(false)
@@ -262,6 +273,34 @@ export function AdminConfiguracion() {
       setRes({ ok: false, message: 'No se pudo contactar al servidor.' })
     } finally {
       setBusy(false)
+    }
+  }
+
+  const testAruba = async () => {
+    setTestingAruba(true)
+    setTestArubaResult(null)
+    try {
+      const r = await fetch('/api/aruba/probar', { method: 'POST', credentials: 'include' })
+      const data = await r.json().catch(() => ({}))
+      setTestArubaResult({ ok: r.ok, message: data.message ?? (r.ok ? 'Conexión correcta.' : 'No se pudo conectar.') })
+    } catch {
+      setTestArubaResult({ ok: false, message: 'No se pudo contactar al servidor.' })
+    } finally {
+      setTestingAruba(false)
+    }
+  }
+
+  const testGreenLake = async () => {
+    setTestingGl(true)
+    setTestGlResult(null)
+    try {
+      const r = await fetch('/api/aruba/probar-greenlake', { method: 'POST', credentials: 'include' })
+      const data = await r.json().catch(() => ({}))
+      setTestGlResult({ ok: r.ok, message: data.message ?? (r.ok ? 'Conexión correcta.' : 'No se pudo conectar.') })
+    } catch {
+      setTestGlResult({ ok: false, message: 'No se pudo contactar al servidor.' })
+    } finally {
+      setTestingGl(false)
     }
   }
 
@@ -557,6 +596,14 @@ export function AdminConfiguracion() {
           'Guarda los dos correos de puentes y sus contraseñas de aplicación primero. Entra a cada Gmail y dice qué cámaras de puente (PTE_…) reportaron en las últimas 25 h.',
           'Probar puentes', 'Conectando…', testingPte, () => testCamaras('puentes'), testPteResult)}
       </>) },
+    { id: 'aruba', label: 'Aruba Central', Icon: ServerStackIcon,
+      claves: ['aruba_central_url', 'aruba_client_id', 'aruba_client_secret', 'aruba_intervalo_min', 'greenlake_emisor', 'greenlake_client_id', 'greenlake_client_secret'],
+      contenido: () => (<>{prueba('aruba_client_id', 'Probar conexión',
+        'Guarda los tres datos primero. Pide un token a HPE GreenLake, lee los switches de Aruba Central y dice cuántos coinciden con los switches de Equipos (por IP). El estado de los switches lo sigue dando el ping; Aruba agrega su estado, tiempo encendido, salud, modelo y firmware.',
+        'Probar conexión', 'Conectando…', testingAruba, testAruba, testArubaResult)}
+        {prueba('greenlake_client_id', 'Probar GreenLake',
+          'Guarda la URL del emisor, el Client ID y el Client Secret de GreenLake primero. Lee los dispositivos de la plataforma y dice cuántos tienen garantía informada y cuántos switches de Aruba Central encuentra. Con esto, «Traer de Aruba Central» en Inventario también trae garantía, fabricación, número de pieza y suscripción.',
+          'Probar GreenLake', 'Conectando…', testingGl, testGreenLake, testGlResult)}</>) },
     { id: 'integraciones', label: 'Integraciones', Icon: PuzzlePieceIcon, claves: ['consolidado_conn'] },
   ]
 

@@ -228,6 +228,64 @@ public class InventarioControllerTests
     }
 
     [Fact]
+    public async Task Aruba_completa_los_switches_del_inventario_y_solo_avisa_los_que_faltan()
+    {
+        var (db, c) = await Nuevo(nameof(Aruba_completa_los_switches_del_inventario_y_solo_avisa_los_que_faltan));
+        var sw = db.InvCategorias.Single(x => x.Tipo == "Network" && x.Codigo == "SW").Id;
+        await c.Crear(Req(db) with { CategoriaId = sw, Nombre = "401-FORTALEZA-6000-12G", Ip = "10.20.104.11", Serie = "VIEJA" });
+        await c.Crear(Req(db) with { CategoriaId = sw, Nombre = "Switch Santa", Serie = "S2", Marca = null });
+        var porNombre = db.InvActivos.Single(x => x.Nombre == "401-FORTALEZA-6000-12G");
+        var porSerie = db.InvActivos.Single(x => x.Serie == "S2");
+
+        var aruba = new ArubaCentralService(null!, null!, NullLogger<ArubaCentralService>.Instance);
+        aruba.CargarSwitches([
+            new("NUEVA", "401-FORTALEZA-6000-12G", "10.20.104.11", "Online", "CX-6000", "PL.10.13", null, null, null, null, "a8:52:d4:71:19:40"),
+            new("S2", "802-SANTA-6000-12G", "10.20.108.12", "Online", "CX-6000", "PL.10.13", null, null, null, null, "a8:52:d4:72:f6:c0"),
+            new("S3", "SW2-NUEVOCHIMBOTE-6000-48G", "10.15.60.12", "Online", "CX-6000", null, null, null, null, null),
+        ]);
+
+        // GreenLake: garantía del 401; el de Santa no tiene fecha de compra y toma la de fabricación
+        var gl = new GreenLakeService(null!, null!);
+        gl.CargarDispositivos([
+            new("NUEVA", "R8N89A", new DateTime(2023, 7, 1), new DateTime(2030, 7, 1), "Lifetime", "FOUNDATION_SWITCH_6000", new DateTime(2029, 10, 2)),
+            new("S2", null, new DateTime(2022, 3, 15), null, null, null, null),
+        ]);
+        porSerie.FechaCompra = null; await db.SaveChangesAsync();
+
+        Assert.IsType<OkObjectResult>(await c.VistaPreviaAruba(aruba, gl));
+        Assert.IsType<OkObjectResult>(await c.SincronizarAruba(aruba, gl));
+
+        Assert.Equal(("NUEVA", "a8:52:d4:71:19:40"), (porNombre.Serie, porNombre.Mac));           // serie y MAC siguen a Aruba
+        Assert.Equal("Marca", porNombre.Marca);                                                    // la marca ya estaba: no se toca
+        Assert.Equal(("HPE Aruba", "CX-6000", "10.20.108.12"), (porSerie.Marca, porSerie.Modelo, porSerie.Ip));
+        Assert.Equal(new DateTime(2030, 7, 1), porNombre.GarantiaFin);                              // garantía sigue a GreenLake
+        Assert.Equal(new DateTime(2024, 1, 10), porNombre.FechaCompra);                             // ya tenía fecha de compra: no se toca
+        Assert.Equal(new DateTime(2022, 3, 15), porSerie.FechaCompra);                              // vacía: toma la de fabricación
+        Assert.Equal(2, db.InvActivos.Count());                                                    // el que falta solo se avisa
+        Assert.Equal(2, db.InvHistorial.Count(h => h.Accion == "edicion"));
+    }
+
+    [Fact]
+    public async Task Eliminar_varios_quita_lo_que_puede_y_un_host_sale_junto_con_sus_maquinas()
+    {
+        var (db, c) = await Nuevo(nameof(Eliminar_varios_quita_lo_que_puede_y_un_host_sale_junto_con_sus_maquinas));
+        var srv = db.InvCategorias.Single(x => x.Tipo == "Hardware" && x.Codigo == "SRV").Id;
+        await c.Crear(Req(db) with { CategoriaId = srv });
+        var host = db.InvActivos.Single();
+        await c.Crear(Req(db) with { CategoriaId = srv, Virtualizacion = "VMware", HostId = host.Id, FechaCompra = null, GarantiaFin = null, Costo = null });
+        var vm = db.InvActivos.Single(x => x.HostId == host.Id);
+        await c.Crear(Req(db));
+        var pc = db.InvActivos.Single(x => x.Id != host.Id && x.Id != vm.Id);
+
+        Assert.IsType<OkObjectResult>(await c.EliminarVarios(new([host.Id, pc.Id])));   // el host queda: su máquina no va
+        Assert.Equal(new[] { host.Id, vm.Id }, db.InvActivos.Where(x => !x.Eliminado).OrderBy(x => x.Id).Select(x => x.Id).ToArray());
+
+        Assert.IsType<OkObjectResult>(await c.EliminarVarios(new([host.Id, vm.Id])));   // juntos sí
+        Assert.Empty(db.InvActivos.Where(x => !x.Eliminado));
+        Assert.IsType<BadRequestObjectResult>(await c.EliminarVarios(new([])));
+    }
+
+    [Fact]
     public async Task Un_puesto_compartido_no_exige_nombres_y_guarda_sus_integrantes()
     {
         var (db, c) = await Nuevo(nameof(Un_puesto_compartido_no_exige_nombres_y_guarda_sus_integrantes));

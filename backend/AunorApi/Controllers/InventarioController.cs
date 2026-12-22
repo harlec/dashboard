@@ -25,10 +25,12 @@ public record InvPersonaRequest(
     string? Apellidos, string? Nombres, string? CodigoSap, string? Area, string? Puesto, string? Correo, int? SedeId, bool? Activo,
     bool? EsGrupo = null, string? Integrantes = null);
 
+public record InvIdsRequest(int[]? Ids);   // selección múltiple
+
 // Cuerpo único para los catálogos (sedes, zonas, categorías; las áreas solo usan Nombre y Activo)
 public record InvCatalogoRequest(string? Codigo, string? Nombre, string? Tipo, int? SedeId, bool? Activo, string[]? Campos = null, string? Marca = null, int? ClaseId = null);
 
-// Inventario de activos. Roles "ti" y "admin" registran; solo "admin" cambia los catálogos.
+// Inventario de activos. Roles "ti" y "admin" registran; solo "admin" cambia los catálogos y elimina.
 [ApiController]
 [Route("api/inventario")]
 [Authorize(Roles = "admin,ti")]
@@ -86,7 +88,8 @@ public partial class InventarioController(AppDbContext db, AuditService audit, I
     }
 
     // ─────────────────────────── Activos ───────────────────────────
-    // alerta: "revisar" (avisos), "faltan" (datos incompletos) o "todas"; incluye retirados, que también pueden tener avisos.
+    // alerta: "revisar" (avisos), "faltan" (datos incompletos), "suscripcion" (la de Aruba Central vence en 90 días o ya venció)
+    // o "todas"; incluye retirados, que también pueden tener avisos (salvo la de suscripción).
     // estado: vacío = vigentes (sin retirados), "todos" = incluye retirados. personaId 0 = sin custodio.
     IQueryable<InvActivo> Filtrar(string? q, string? tipo, int? sedeId, int? categoriaId, string? estado, int? personaId, string? operador = null,
         int? claseId = null, string? criticidad = null, string? alerta = null)
@@ -96,10 +99,14 @@ public partial class InventarioController(AppDbContext db, AuditService audit, I
         if (claseId is { } k)                   r = r.Where(x => x.Categoria.ClaseId == k);
         if (sedeId is { } s)                    r = r.Where(x => x.SedeId == s);
         if (categoriaId is { } c)               r = r.Where(x => x.CategoriaId == c);
+        // La fecha va en el JSON como yyyy-MM-dd: se compara como texto
+        var limiteSuscripcion = DateTime.Today.AddDays(R.DiasAvisoSuscripcion).ToString("yyyy-MM-dd");
         if (alerta == "revisar")                r = r.Where(x => x.Revision != null);
         else if (alerta == "faltan")            r = r.Where(x => x.Pendientes != null);
-        else if (alerta == "todas")             r = r.Where(x => x.Revision != null || x.Pendientes != null);
-        if (string.IsNullOrWhiteSpace(estado)) { if (string.IsNullOrWhiteSpace(alerta)) r = r.Where(x => x.Estado != R.Retirado); }
+        else if (alerta == "suscripcion")       r = r.Where(x => x.Atributos != null && string.Compare(AppDbContext.JsonValue(x.Atributos, "$.suscripcionVence"), limiteSuscripcion) <= 0);
+        else if (alerta == "todas")             r = r.Where(x => x.Revision != null || x.Pendientes != null
+            || (x.Atributos != null && x.Estado != R.Retirado && string.Compare(AppDbContext.JsonValue(x.Atributos, "$.suscripcionVence"), limiteSuscripcion) <= 0));
+        if (string.IsNullOrWhiteSpace(estado)) { if (string.IsNullOrWhiteSpace(alerta) || alerta == "suscripcion") r = r.Where(x => x.Estado != R.Retirado); }
         else if (estado != EstadoTodos)         r = r.Where(x => x.Estado == estado);
         if (!string.IsNullOrWhiteSpace(criticidad)) r = r.Where(x => x.Criticidad == criticidad);
         if (personaId == 0)                     r = r.Where(x => x.PersonaId == null && x.CustodioArea == null);
@@ -398,20 +405,67 @@ public partial class InventarioController(AppDbContext db, AuditService audit, I
         return Ok(new { activo.Id, activo.Codigo });
     }
 
+    // Eliminar (registro por error o limpieza): solo admin. Borrado lógico: deja de verse y el código no se reutiliza.
     [HttpDelete("activos/{id:int}")]
+    [Authorize(Roles = "admin")]
     public async Task<IActionResult> Eliminar(int id)
     {
-        var activo = await db.InvActivos.FirstOrDefaultAsync(x => x.Id == id && !x.Eliminado);
-        if (activo is null) return NotFound();
-        if (await MaquinasEn(id) is > 0 and var vms)
-            return Mal($"Tiene {vms} máquina(s) virtual(es): muévelas antes de quitarlo");
-        if (await EquiposEn(id) is > 0 and var dentro)
-            return Mal($"Tiene {dentro} equipo(s) o línea(s) instalados: muévelos antes de quitarlo");
-        activo.Eliminado = true; activo.ModificadoEn = DateTime.Now;
-        await MarcarDuplicados(activo.Id, activo.NumeroLinea, activo.Serie);
+        var (quitados, omitidos) = await QuitarVarios([id]);
+        if (quitados.Count > 0) return NoContent();
+        return omitidos.Count > 0 ? Mal(omitidos[0].Motivo) : NotFound();
+    }
+
+    // Selección múltiple. Quita los que puede y dice por qué no quitó los demás.
+    [HttpPost("activos/eliminar")]
+    [Authorize(Roles = "admin")]
+    public async Task<IActionResult> EliminarVarios([FromBody] InvIdsRequest r)
+    {
+        var ids = (r.Ids ?? []).Distinct().ToList();
+        if (ids.Count == 0) return Mal("Selecciona al menos un elemento");
+        if (ids.Count > MaxEliminarJuntos) return Mal($"Se pueden eliminar hasta {MaxEliminarJuntos} a la vez");
+        var (quitados, omitidos) = await QuitarVarios(ids);
+        return Ok(new { quitados, omitidos });
+    }
+
+    const int MaxEliminarJuntos = 200;
+    record InvOmitido(string Codigo, string Motivo);
+
+    async Task<(List<string> Quitados, List<InvOmitido> Omitidos)> QuitarVarios(List<int> ids)
+    {
+        var activos = await db.InvActivos.Where(x => ids.Contains(x.Id) && !x.Eliminado).OrderBy(x => x.Codigo).ToListAsync();
+        // Lo que depende de ellos: máquinas virtuales y equipos o líneas instalados
+        var hijos = await db.InvActivos.AsNoTracking()
+            .Where(x => !x.Eliminado && ((x.HostId != null && ids.Contains(x.HostId.Value)) || (x.InstaladoEnId != null && ids.Contains(x.InstaladoEnId.Value))))
+            .Select(x => new { x.Id, x.HostId, x.InstaladoEnId }).ToListAsync();
+        // Un equipo se puede quitar si todo lo que depende de él también se quita (router y su línea juntos).
+        // Si un hijo no se puede quitar, su padre tampoco: se repite hasta que no cambie nada.
+        var quedan = activos.Select(a => a.Id).ToHashSet();
+        var omitidos = new Dictionary<int, InvOmitido>();
+        for (var cambio = true; cambio;)
+        {
+            cambio = false;
+            foreach (var a in activos.Where(a => quedan.Contains(a.Id)).ToList())
+            {
+                var vms = hijos.Count(h => h.HostId == a.Id && !quedan.Contains(h.Id));
+                var dentro = hijos.Count(h => h.InstaladoEnId == a.Id && !quedan.Contains(h.Id));
+                if (vms + dentro == 0) continue;
+                omitidos[a.Id] = new(a.Codigo, vms > 0
+                    ? $"Tiene {vms} máquina(s) virtual(es): muévelas antes de quitarlo"
+                    : $"Tiene {dentro} equipo(s) o línea(s) instalados: muévelos antes de quitarlo");
+                quedan.Remove(a.Id);
+                cambio = true;
+            }
+        }
+
+        var quitar = activos.Where(a => quedan.Contains(a.Id)).ToList();
+        foreach (var a in quitar)
+        {
+            a.Eliminado = true; a.ModificadoEn = DateTime.Now;
+            await MarcarDuplicados(a.Id, a.NumeroLinea, a.Serie);
+        }
         await db.SaveChangesAsync();
-        await audit.RegistrarAsync("INVENTARIO_ELIMINADO", $"activo:{id}", activo.Codigo);
-        return NoContent();
+        foreach (var a in quitar) await audit.RegistrarAsync("INVENTARIO_ELIMINADO", $"activo:{a.Id}", a.Codigo);
+        return (quitar.Select(a => a.Codigo).ToList(), omitidos.Values.OrderBy(o => o.Codigo).ToList());
     }
 
     // ─────────────────────────── Dashboard / exportación ───────────────────────────
@@ -420,12 +474,13 @@ public partial class InventarioController(AppDbContext db, AuditService audit, I
     {
         var hoy = DateTime.Today;
         var filas = await db.InvActivos.AsNoTracking().Where(x => !x.Eliminado)
-            .Select(x => new { x.Estado, x.Criticidad, x.PersonaId, x.GarantiaFin, x.Pendientes, x.Revision, Tipo = x.Categoria.Tipo, Categoria = x.Categoria.Nombre, Sede = x.Sede.Nombre })
+            .Select(x => new { x.Estado, x.Criticidad, x.PersonaId, x.GarantiaFin, x.Pendientes, x.Revision, x.Atributos, Tipo = x.Categoria.Tipo, Categoria = x.Categoria.Nombre, Sede = x.Sede.Nombre })
             .ToListAsync();
         static object[] Conteo(IEnumerable<string> claves) =>
             claves.GroupBy(k => k).OrderByDescending(g => g.Count()).ThenBy(g => g.Key)
                   .Select(g => (object)new { nombre = g.Key, total = g.Count() }).ToArray();
         var vigentes = filas.Where(x => x.Estado != R.Retirado).ToList();
+        var suscripciones = vigentes.Select(x => R.SuscripcionVence(x.Atributos)).Where(f => f != null).Select(f => f!.Value).ToList();
         return Ok(new
         {
             total = vigentes.Count,
@@ -434,6 +489,9 @@ public partial class InventarioController(AppDbContext db, AuditService audit, I
             sinResponsable = vigentes.Count(x => x.PersonaId == null),
             garantiaVencida = vigentes.Count(x => x.GarantiaFin < hoy),
             garantiaPorVencer = vigentes.Count(x => x.GarantiaFin >= hoy && x.GarantiaFin <= hoy.AddDays(90)),
+            suscripcionVencida = suscripciones.Count(f => f < hoy),
+            suscripcionPorVencer = suscripciones.Count(f => f >= hoy && f <= hoy.AddDays(R.DiasAvisoSuscripcion)),
+            suscripciones = suscripciones.Count,
             porRevisar = filas.Count(x => x.Revision != null),
             conFaltantes = filas.Count(x => x.Pendientes != null),
             porSede = Conteo(vigentes.Select(x => x.Sede)),

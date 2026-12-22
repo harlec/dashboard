@@ -36,11 +36,13 @@ export function Dashboard() {
     { titulo: 'Sin responsable', valor: r?.sinResponsable, nota: 'sin persona asignada' },
     { titulo: 'Con alertas', valor: r ? r.porRevisar + r.conFaltantes : undefined, nota: `${r?.porRevisar ?? 0} por revisar · ${r?.conFaltantes ?? 0} con datos faltantes` },
     { titulo: 'Garantías', valor: r?.garantiaPorVencer, nota: `por vencer en 90 días · ${r?.garantiaVencida ?? 0} vencidas` },
+    { titulo: 'Suscripciones Central', valor: r ? r.suscripcionPorVencer : undefined,
+      nota: r?.suscripciones ? `por vencer en 90 días · ${r.suscripcionVencida} vencidas · ${r.suscripciones} con suscripción` : 'aún sin datos de GreenLake' },
   ]
   return (
     <>
       {err && <div role="alert" className="bit-card bit-error">{err}</div>}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 13 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 13 }}>
         {tarjetas.map(t => (
           <div key={t.titulo} className="bit-card">
             <div className="bit-eyebrow">{t.titulo}</div>

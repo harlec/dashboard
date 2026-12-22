@@ -616,7 +616,8 @@ export function RedesComunicaciones() {
 
         {/* ── Fila 2: equipos en campo a todo el ancho (las alertas van en la franja de abajo) ── */}
         <div style={{ flex: '1 1 auto', minHeight: 0, overflow: 'hidden' }}>
-          <MatrizEquipos estaciones={estaciones} onEquipoClick={setEquipoSel} rowH={30} titulo="Estaciones de peaje"
+          {/* 8 filas de 26 px (con la del switch) ocupan lo mismo que las 7 de 30 px de antes */}
+          <MatrizEquipos estaciones={estaciones} onEquipoClick={setEquipoSel} rowH={26} titulo="Estaciones de peaje"
             tituloEstilo={{ fontSize: 17, fontWeight: 600, letterSpacing: '.14em', textTransform: 'uppercase', color: PANEL.acento }} />
         </div>
 

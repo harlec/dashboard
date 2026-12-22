@@ -75,9 +75,16 @@ export interface Conteo { nombre: string; total: number }
 export interface Resumen {
   total: number; retirados: number; criticos: number; sinResponsable: number; garantiaVencida: number; garantiaPorVencer: number
   porRevisar: number; conFaltantes: number
+  suscripcionVencida: number; suscripcionPorVencer: number; suscripciones: number   // suscripción de Aruba Central (GreenLake)
   porSede: Conteo[]; porTipo: Conteo[]; porCategoria: Conteo[]; porEstado: Conteo[]
 }
 // estado: '' = todos menos los retirados, 'todos' = con retirados. personaId 0 = sin custodio.
+export interface ArubaPlan {
+  sincronizadoEn?: string; total: number; sinCambios: number
+  greenlake: { configurado: boolean; error?: string; dispositivos: number }
+  actualizar: { id: number; codigo: string; nombre: string; por: string; cambios: Record<string, [string | null, string]> }[]
+  noEstan: { nombre?: string; ip?: string; serial: string; modelo?: string; mac?: string; sede?: string }[]   // en Aruba, sin CI
+}
 export interface Filtros {
   q?: string; tipo?: string; claseId?: number | ''; sedeId?: number | ''; categoriaId?: number | ''; estado?: string
   criticidad?: string; personaId?: number | ''; operador?: string; alerta?: string   // revisar | faltan | todas
@@ -107,7 +114,12 @@ export const inventarioApi = {
   activos: (f: Filtros & { page: number; pageSize: number }) => req<{ total: number; page: number; pageSize: number; items: Activo[]; hosts: Record<number, string>; contenedores: Record<number, string> }>(`/activos?${qs(f)}`),
   crear: (a: ActivoInput) => req<{ id: number; codigo: string }>('/activos', cuerpo('POST', a)),
   editar: (id: number, a: ActivoInput) => req<{ id: number }>(`/activos/${id}`, cuerpo('PUT', a)),
-  eliminar: (id: number) => req<void>(`/activos/${id}`, { method: 'DELETE' }),
+  eliminar: (id: number) => req<void>(`/activos/${id}`, { method: 'DELETE' }),   // solo admin
+  // Aruba Central → inventario: vista previa y aplicar (solo admin)
+  arubaVistaPrevia: () => req<ArubaPlan>('/aruba/sincronizar'),
+  arubaSincronizar: () => req<{ actualizados: number; noEstan: number }>('/aruba/sincronizar', { method: 'POST' }),
+  porIp: (ip: string) => req<{ id: number; codigo: string; nombre: string; estado: string }>(`/activos/por-ip?${qs({ ip })}`),
+  eliminarVarios: (ids: number[]) => req<{ quitados: string[]; omitidos: { codigo: string; motivo: string }[] }>('/activos/eliminar', cuerpo('POST', { ids })),
   retirar: (id: number) => req<{ id: number; codigo: string }>(`/activos/${id}/retirar`, { method: 'POST' }),
   marcarRevisado: (id: number) => req<{ id: number; codigo: string }>(`/activos/${id}/revisado`, { method: 'POST' }),
   conteos: (f: Filtros) => req<{ total: number; porClase: { claseId: number | null; total: number }[] }>(`/activos/conteos?${qs({ ...f, claseId: undefined, orden: undefined, dir: undefined })}`),

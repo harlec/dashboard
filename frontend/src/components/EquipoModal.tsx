@@ -1,6 +1,7 @@
 import { EnVentana } from './EnVentana'
-import { CameraIcon, ComputerDesktopIcon, InformationCircleIcon, XMarkIcon } from '@heroicons/react/24/outline'
+import { ArchiveBoxIcon, CameraIcon, ComputerDesktopIcon, InformationCircleIcon, XMarkIcon } from '@heroicons/react/24/outline'
 import { useEffect, useState } from 'react'
+import { inventarioApi } from '../api/inventario'
 import { api, type EquipoDetail, type EquipoLive, type IncidenteItem, type IncidenteTipo } from '../api/client'
 import { useAuth } from '../hooks/useAuth'
 import { TIPO_LABELS, TIPO_COLORS } from '../lib/incidentes'
@@ -35,6 +36,16 @@ function dur(min?: number | null) {
 
 export function EquipoModal({ equipo, onClose }: Props) {
   const { user } = useAuth()
+  // El CI del inventario con la misma IP (el inventario solo lo ven TI y admin)
+  const verInventario = user?.rol === 'admin' || user?.rol === 'ti'
+  const [ci, setCi] = useState<{ codigo: string; estado: string } | null>(null)
+  useEffect(() => {
+    setCi(null)
+    if (!equipo || !verInventario || !equipo.ip || equipo.ip === '0.0.0.0') return
+    let vigente = true
+    inventarioApi.porIp(equipo.ip).then(r => { if (vigente) setCi(r) }).catch(() => {})
+    return () => { vigente = false }
+  }, [equipo?.id, equipo?.ip, verInventario]) // eslint-disable-line react-hooks/exhaustive-deps
   const [detail, setDetail]         = useState<EquipoDetail | null>(null)
   const [incidentes, setIncidentes] = useState<IncidenteItem[] | null>(null)
   const [editId,     setEditId]     = useState<number | null>(null)
@@ -109,6 +120,13 @@ export function EquipoModal({ equipo, onClose }: Props) {
                 </button>
               )}
             </div>
+          )}
+
+          {ci && (
+            <a href={`/inventario/activos?q=${encodeURIComponent(ci.codigo)}&estado=todos`}
+              className="inline-flex items-center gap-1.5 px-3 py-2 mb-4 bg-surface-3 text-[color:var(--tx)] text-sm font-bold rounded-lg hover:brightness-110 transition-all border border-border">
+              <ArchiveBoxIcon className="w-4 h-4" /> Ver en inventario · {ci.codigo}{ci.estado === 'Retirado' ? ' (retirado)' : ''}
+            </a>
           )}
 
           {equipo.tipoDescripcion && (

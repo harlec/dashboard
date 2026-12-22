@@ -71,6 +71,7 @@ export const api = {
     request<DiscrepanciasAnalisis>('/discrepancias/analisis'),
   discrepanciasVias: (periodo: string) =>
     request<ViaConteo[]>(`/discrepancias/vias?periodo=${periodo}`),
+  arubaSwitches: () => request<ArubaEstado>('/aruba/switches'),
   transitosVias: () => request<TransitoViaCatalogo[]>('/transitos/vias'),
   transitosVia: (p: { estacion: string; via: number; periodo: string; limite?: number; desde?: string; hasta?: string; soloCobro?: boolean }) =>
     request<TransitosVia>(`/transitos/via?${new URLSearchParams(
@@ -158,6 +159,17 @@ export interface EquipoLive {
   ultimoEstado?: string; latenciaMs?: number; ultimoPing?: string
   monitorear: boolean
   incInicio?: string; incMin?: number
+}
+
+// Switch según Aruba Central (New Central). estado: "Online"/"Offline" (Aruba no siempre usa la misma capitalización)
+export interface ArubaSwitch {
+  serial: string; nombre?: string; ip?: string; estado?: string; enLinea: boolean
+  modelo?: string; firmware?: string; uptimeMs?: number; sitio?: string; salud?: string; vistoEn?: string
+}
+export interface ArubaEstado {
+  configurado: boolean; sincronizadoEn?: string; error?: string; total: number
+  porEquipo: { equipoId: number; equipo: string; aruba: ArubaSwitch }[]
+  sinEquipo: ArubaSwitch[]
 }
 
 export interface ViaLive {

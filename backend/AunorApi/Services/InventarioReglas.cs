@@ -12,6 +12,19 @@ public static partial class InventarioReglas
 {
     public const string SinZona = "NNN";
     public const string Retirado = "Retirado";
+
+    // Suscripción de Aruba Central (atributo suscripcionVence, lo trae GreenLake): se avisa con esta anticipación
+    public const int DiasAvisoSuscripcion = 90;
+    public static DateTime? SuscripcionVence(string? atributos)
+    {
+        if (string.IsNullOrWhiteSpace(atributos)) return null;
+        try
+        {
+            var v = (System.Text.Json.Nodes.JsonNode.Parse(atributos) as System.Text.Json.Nodes.JsonObject)?["suscripcionVence"]?.ToString();
+            return DateTime.TryParseExact(v, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var f) ? f : null;
+        }
+        catch (System.Text.Json.JsonException) { return null; }
+    }
     public const int MaxCorrelativo = 99999;
 
     public static readonly IReadOnlyDictionary<string, string> PrefijoTipo = new Dictionary<string, string>

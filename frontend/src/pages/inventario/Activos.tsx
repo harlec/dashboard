@@ -1,7 +1,8 @@
 import { ChevronLeftIcon, ChevronRightIcon, EllipsisHorizontalIcon, PlusIcon } from '@heroicons/react/24/outline'
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { inventarioApi, type Activo, type ActivoInput, type AtributoDef, type Catalogos, type Clase, type Detalle, type CambioHistorial, type Equipo, type Filtros, type Host, type Instalado, type Monitoreo, type Persona, type TipoRelacion } from '../../api/inventario'
+import { useAuth } from '../../hooks/useAuth'
+import { inventarioApi, type Activo, type ActivoInput, type ArubaPlan, type AtributoDef, type Catalogos, type Clase, type Detalle, type CambioHistorial, type Equipo, type Filtros, type Host, type Instalado, type Monitoreo, type Persona, type TipoRelacion } from '../../api/inventario'
 import { CargaMasiva } from './CargaMasiva'
 import { antiguedad, Campo, Combo, garantia, Modal } from './comun'
 
@@ -26,6 +27,21 @@ function EstadoBadge({ estado }: { estado: string }) {
   return <span className="inv-estado" style={tono
     ? { background: `oklch(var(${tono}) / 0.14)`, color: `oklch(var(${tono}))` }
     : { background: 'rgb(var(--ov) / 0.07)', color: 'var(--tx-muted)' }}>{estado}</span>
+}
+
+// Debe coincidir con InventarioReglas.DiasAvisoSuscripcion
+const DIAS_AVISO_SUSCRIPCION = 90
+// Suscripción de Aruba Central (atributo suscripcionVence, lo trae GreenLake): aviso si vence pronto o ya venció
+function avisoSuscripcion(a: Activo): { texto: string; titulo: string; vencida: boolean } | null {
+  let vence: unknown
+  try { vence = a.atributos ? (JSON.parse(a.atributos) as Record<string, unknown>).suscripcionVence : null } catch { vence = null }
+  if (typeof vence !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(vence) || a.estado === 'Retirado') return null
+  const dias = Math.ceil((new Date(`${vence.slice(0, 10)}T00:00:00`).getTime() - new Date().setHours(0, 0, 0, 0)) / 86_400_000)
+  if (dias > DIAS_AVISO_SUSCRIPCION) return null
+  const fecha = fechaCorta(vence)
+  return dias < 0
+    ? { texto: 'SUSCRIPCIÓN VENCIDA', titulo: `La suscripción de Aruba Central venció el ${fecha}`, vencida: true }
+    : { texto: `SUSCRIPCIÓN ${fecha}`, titulo: `La suscripción de Aruba Central vence en ${dias} día${dias === 1 ? '' : 's'} (${fecha})`, vencida: false }
 }
 
 const fechaCorta = (iso: string) => { const [a, m, d] = iso.slice(0, 10).split('-'); return `${d}/${m}/${a}` }
@@ -80,6 +96,14 @@ export function Activos({ cat }: { cat: Catalogos }) {
   const [menu, setMenu] = useState<number | null>(null)
   const [confirmar, setConfirmar] = useState<{ id: number; accion: 'retirar' | 'quitar' } | null>(null)
   const [rapida, setRapida] = useState<{ a: Activo; accion: 'estado' | 'custodio' } | null>(null)
+  // Selección múltiple para eliminar (solo admin). Se conserva al cambiar de página; se limpia al cambiar los filtros.
+  const { user } = useAuth()
+  const esAdmin = user?.rol === 'admin'
+  const [seleccion, setSeleccion] = useState<Set<number>>(new Set())
+  const [confirmarVarios, setConfirmarVarios] = useState(false)
+  const [borrando, setBorrando] = useState(false)
+  const [aruba, setAruba] = useState(false)
+  useEffect(() => { setSeleccion(new Set()); setConfirmarVarios(false) }, [clave])
 
   useEffect(() => { inventarioApi.personas().then(setPersonas).catch(() => {}) }, [])
   // El buscador escribe en la URL con una pausa
@@ -142,9 +166,27 @@ export function Activos({ cat }: { cat: Catalogos }) {
     try {
       if (confirmar.accion === 'retirar') await inventarioApi.retirar(confirmar.id)
       else await inventarioApi.eliminar(confirmar.id)
-      setAviso(`${a?.codigo ?? 'El elemento'} ${confirmar.accion === 'retirar' ? 'quedó retirado (se conserva en el historial)' : 'se quitó del inventario'}`)
-      setConfirmar(null); setVersion(v => v + 1)
+      setAviso(`${a?.codigo ?? 'El elemento'} ${confirmar.accion === 'retirar' ? 'quedó retirado (se conserva en el historial)' : 'se eliminó del inventario'}`)
+      setConfirmar(null); setSeleccion(p => { const n = new Set(p); n.delete(confirmar.id); return n }); setVersion(v => v + 1)
     } catch (e) { setErr((e as Error).message); setConfirmar(null) }
+  }
+
+  const marcar = (id: number) => setSeleccion(p => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n })
+  const paginaMarcada = items.length > 0 && items.every(a => seleccion.has(a.id))
+  const marcarPagina = () => setSeleccion(p => {
+    const n = new Set(p)
+    items.forEach(a => paginaMarcada ? n.delete(a.id) : n.add(a.id))
+    return n
+  })
+  const eliminarSeleccion = async () => {
+    setBorrando(true); setErr('')
+    try {
+      const r = await inventarioApi.eliminarVarios([...seleccion])
+      const omitidos = r.omitidos.length ? ` · No se eliminaron ${r.omitidos.length}: ${r.omitidos.map(o => `${o.codigo} (${o.motivo})`).join('; ')}` : ''
+      setAviso(`Se eliminaron ${r.quitados.length} del inventario${omitidos}`)
+      setSeleccion(new Set()); setConfirmarVarios(false); setVersion(v => v + 1)
+    } catch (e) { setErr((e as Error).message); setConfirmarVarios(false) }
+    finally { setBorrando(false) }
   }
 
   const categoriasFiltro = cat.categorias.filter(c => (!clase || c.claseId === clase.id) && (c.activo || c.id === filtros.categoriaId))
@@ -162,7 +204,7 @@ export function Activos({ cat }: { cat: Catalogos }) {
 
   // Columnas propias de la clase elegida (en_lista 1-4)
   const colsClase = clase ? clase.atributos.filter(d => d.en_lista).sort((x, y) => x.en_lista! - y.en_lista!).slice(0, 4) : []
-  const columnas = clase ? columnasClase(colsClase.length) : COLUMNAS
+  const columnas = (esAdmin ? '22px ' : '') + (clase ? columnasClase(colsClase.length) : COLUMNAS)
   const ordenar = (k: string) => setP({ orden: k, dir: filtros.orden === k && filtros.dir !== 'desc' ? 'desc' : '' }, true)
   const Orden = ({ k, children }: { k: string; children: string }) => {
     const activo = filtros.orden === k
@@ -174,11 +216,15 @@ export function Activos({ cat }: { cat: Catalogos }) {
       </button>
     )
   }
-  const encabezados = clase
+  const casillaPagina = esAdmin
+    ? [<input key="sel" type="checkbox" className="accent-brand w-4 h-4" aria-label="Seleccionar todos los de esta página"
+        checked={paginaMarcada} disabled={items.length === 0} onChange={marcarPagina} />]
+    : []
+  const encabezados = [...casillaPagina, ...(clase
     ? [<span key="x" />, <Orden key="c" k="codigo">Código</Orden>, <Orden key="n" k="nombre">Nombre</Orden>,
        ...colsClase.map(d => <Orden key={d.clave} k={d.clave}>{d.etiqueta}</Orden>),
        <Orden key="u" k="ubicacion">Ubicación</Orden>, <Orden key="e" k="estado">Estado</Orden>, <span key="k">Criticidad</span>, <span key="m" />]
-    : ENCABEZADOS.map((h, i) => <span key={i}>{h}</span>)
+    : ENCABEZADOS.map((h, i) => <span key={i}>{h}</span>))]
 
   const total = data?.total ?? 0
   const paginas = Math.max(1, Math.ceil(total / POR_PAGINA))
@@ -189,7 +235,8 @@ export function Activos({ cat }: { cat: Catalogos }) {
     filtros.estado === 'todos' ? 'incluye retirados' : filtros.estado ? nombreEstado(filtros.estado) : '',
     filtros.criticidad ? `criticidad ${filtros.criticidad.toLowerCase()}` : '',
     filtros.personaId === 0 ? 'sin custodio' : filtros.personaId ? `a cargo de ${personas.find(p => p.id === filtros.personaId)?.apellidos ?? 'la persona elegida'}` : '',
-    filtros.alerta ? ({ revisar: 'por revisar', faltan: 'con datos faltantes' }[filtros.alerta] ?? 'con alertas') + (filtros.estado ? '' : ' (incluye retirados)') : '',
+    filtros.alerta === 'suscripcion' ? `suscripción de Central por vencer en ${DIAS_AVISO_SUSCRIPCION} días o vencida`
+      : filtros.alerta ? ({ revisar: 'por revisar', faltan: 'con datos faltantes' }[filtros.alerta] ?? 'con alertas') + (filtros.estado ? '' : ' (incluye retirados)') : '',
     filtros.q ? `que contienen “${filtros.q}”` : '',
   ].filter(Boolean).join(' · ')
 
@@ -198,6 +245,8 @@ export function Activos({ cat }: { cat: Catalogos }) {
       <div className="flex flex-wrap items-center justify-between gap-2" style={{ padding: '14px 16px 0' }}>
         <div role="status" className="bit-note">{aviso}</div>
         <div className="flex flex-wrap gap-2">
+          {esAdmin && <button className="bit-btn-sec" title="Completa los switches con marca, modelo, serie, MAC, IP y firmware de Aruba Central y da de alta los que faltan"
+            onClick={() => { setAviso(''); setAruba(true) }}>Traer de Aruba Central</button>}
           <button className="bit-btn-sec" onClick={() => { setAviso(''); setCargando(true) }}>Carga masiva</button>
           <a className="bit-btn-sec" href={inventarioApi.exportarUrl(filtros)} download
             title={clase ? `Una hoja con las columnas de ${clase.nombre}, con los filtros actuales` : 'Una hoja por clase, con los filtros actuales'}>
@@ -234,7 +283,7 @@ export function Activos({ cat }: { cat: Catalogos }) {
         <Campo label="Custodio"><Combo value={filtros.personaId ?? ''} onChange={v => setP({ custodio: v })}
           opciones={[{ id: '', texto: 'Todos' }, { id: 0, texto: 'Sin asignar' }, ...personas.map(p => ({ id: p.id, texto: `${p.apellidos} ${p.nombres}`.trim() }))]} /></Campo>
         <Campo label="Alertas"><Combo value={filtros.alerta ?? ''} onChange={v => setP({ alerta: v })}
-          opciones={[{ id: '', texto: 'Todos' }, { id: 'todas', texto: 'Con alertas' }, { id: 'revisar', texto: 'Por revisar' }, { id: 'faltan', texto: 'Faltan datos' }]} /></Campo>
+          opciones={[{ id: '', texto: 'Todos' }, { id: 'todas', texto: 'Con alertas' }, { id: 'revisar', texto: 'Por revisar' }, { id: 'faltan', texto: 'Faltan datos' }, { id: 'suscripcion', texto: 'Suscripción por vencer' }]} /></Campo>
       </div>
 
       {clase && (
@@ -243,6 +292,23 @@ export function Activos({ cat }: { cat: Catalogos }) {
         </div>
       )}
       {err && <div role="alert" className="bit-error" style={{ margin: '12px 16px 0' }}>{err}</div>}
+
+      {esAdmin && seleccion.size > 0 && (
+        <div role={confirmarVarios ? 'alertdialog' : 'region'} aria-label="Elementos seleccionados" className="flex flex-wrap items-center gap-2"
+          style={{ padding: '10px 16px', borderBottom: '1px solid var(--line)', background: 'oklch(var(--c-danger) / 0.07)' }}>
+          <b style={{ fontSize: 14 }}>{seleccion.size} seleccionado{seleccion.size === 1 ? '' : 's'}</b>
+          {seleccion.size > items.filter(a => seleccion.has(a.id)).length && <span className="bit-note">(incluye otras páginas)</span>}
+          <span style={{ flex: 1 }} />
+          {confirmarVarios ? <>
+            <span className="bit-note">¿Eliminar {seleccion.size}? Dejan de aparecer en el inventario y sus códigos no se reutilizan.</span>
+            <button className="bit-btn-sec bit-btn-danger" disabled={borrando} onClick={eliminarSeleccion}>{borrando ? 'Eliminando…' : `Eliminar ${seleccion.size}`}</button>
+            <button className="bit-btn-sec" disabled={borrando} onClick={() => setConfirmarVarios(false)}>Cancelar</button>
+          </> : <>
+            <button className="bit-btn-sec bit-btn-danger" onClick={() => setConfirmarVarios(true)}>Eliminar seleccionados</button>
+            <button className="bit-btn-sec" onClick={() => setSeleccion(new Set())}>Quitar selección</button>
+          </>}
+        </div>
+      )}
 
       <div style={{ padding: '0 12px' }}>
         <div style={{ display: 'grid', gridTemplateColumns: columnas, gap: 12, alignItems: 'center', padding: '10px 4px', fontSize: 12, fontWeight: 600, letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--tx-dim)', borderBottom: '1px solid var(--line)' }}>
@@ -257,6 +323,8 @@ export function Activos({ cat }: { cat: Catalogos }) {
           return (
             <div key={a.id} id={`ci-${a.id}`} style={{ borderBottom: '1px solid var(--line)', background: abierto ? 'rgb(var(--ov) / 0.025)' : undefined }}>
               <div style={{ display: 'grid', gridTemplateColumns: columnas, gap: 12, alignItems: 'center', padding: '9px 4px', fontSize: 15, color: 'var(--tx)' }}>
+                {esAdmin && <input type="checkbox" className="accent-brand w-4 h-4" aria-label={`Seleccionar ${a.codigo}`}
+                  checked={seleccion.has(a.id)} onChange={() => marcar(a.id)} />}
                 <button className="inv-icon-btn" aria-expanded={abierto} aria-label={`Ver más de ${a.codigo}`} onClick={() => alternar(a.id)}>
                   <ChevronRightIcon aria-hidden style={{ width: 16, height: 16, transform: abierto ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }} />
                 </button>
@@ -267,6 +335,11 @@ export function Activos({ cat }: { cat: Catalogos }) {
                     {!clase && claseA && <span className="inv-badge">{claseA.nombre}</span>}
                     {a.posibleDuplicado && <span className="inv-badge inv-badge-warn" title="Mismo número de línea o serie que otro registro">REPETIDO</span>}
                     {a.revision.length > 0 && <span className="inv-badge inv-badge-warn" title={a.revision.join('\n')}>POR REVISAR</span>}
+                    {(() => {
+                      const s = avisoSuscripcion(a)
+                      return s && <span className="inv-badge inv-badge-warn" title={s.titulo}
+                        style={s.vencida ? { color: 'oklch(var(--c-danger))' } : undefined}>{s.texto}</span>
+                    })()}
                     {a.pendientes.length > 0 && <span className="inv-badge" style={{ color: 'oklch(var(--c-warn))' }} title={`Falta: ${a.pendientes.join(', ')}`}>FALTAN DATOS</span>}
                   </div>
                   {clase
@@ -293,7 +366,7 @@ export function Activos({ cat }: { cat: Catalogos }) {
                       <button role="menuitem" onClick={() => { setMenu(null); setRapida({ a, accion: 'estado' }) }}>Cambiar estado</button>
                       <button role="menuitem" onClick={() => { setMenu(null); setRapida({ a, accion: 'custodio' }) }}>Reasignar custodio</button>
                       {a.estado !== 'Retirado' && <button role="menuitem" onClick={() => { setMenu(null); setConfirmar({ id: a.id, accion: 'retirar' }) }}>Retirar</button>}
-                      <button role="menuitem" onClick={() => { setMenu(null); setConfirmar({ id: a.id, accion: 'quitar' }) }}>Quitar (registro por error)</button>
+                      {esAdmin && <button role="menuitem" onClick={() => { setMenu(null); setConfirmar({ id: a.id, accion: 'quitar' }) }}>Eliminar</button>}
                     </div>
                   )}
                 </div>
@@ -303,8 +376,8 @@ export function Activos({ cat }: { cat: Catalogos }) {
                 <div role="alertdialog" aria-label="Confirmar" className="flex flex-wrap items-center justify-end gap-2" style={{ padding: '0 4px 10px' }}>
                   <span className="bit-note">{confirmar.accion === 'retirar'
                     ? `¿Retirar ${a.codigo}? Se conserva con estado Retirado y deja de verse entre los vigentes.`
-                    : `¿Quitar ${a.codigo}? Úsalo solo si se registró por error: deja de aparecer y su código no se reutiliza.`}</span>
-                  <button className="bit-btn-sec bit-btn-danger" onClick={ejecutar}>{confirmar.accion === 'retirar' ? 'Retirar' : 'Quitar'}</button>
+                    : `¿Eliminar ${a.codigo}? Deja de aparecer en el inventario y su código no se reutiliza. Si existió y se dio de baja, mejor Retirar.`}</span>
+                  <button className="bit-btn-sec bit-btn-danger" onClick={ejecutar}>{confirmar.accion === 'retirar' ? 'Retirar' : 'Eliminar'}</button>
                   <button className="bit-btn-sec" onClick={() => setConfirmar(null)}>Cancelar</button>
                 </div>
               )}
@@ -342,6 +415,8 @@ export function Activos({ cat }: { cat: Catalogos }) {
 
       {cargando && <CargaMasiva cat={cat} claseInicial={clase?.id ?? 0} onClose={() => setCargando(false)}
         onCargado={n => { setCargando(false); setP({}); setVersion(v => v + 1); setAviso(`Se registraron ${n} activos`) }} />}
+
+      {aruba && <SincronizarAruba onClose={() => setAruba(false)} onListo={m => { setAruba(false); setAviso(m); setVersion(v => v + 1) }} />}
 
       {rapida?.accion === 'estado' && <CambiarEstado a={rapida.a} cat={cat} onClose={() => setRapida(null)}
         onListo={m => { setRapida(null); setAviso(m); setVersion(v => v + 1) }} />}
@@ -535,6 +610,67 @@ function HistorialCI({ id }: { id: number }) {
 }
 
 // Acciones rápidas del menú ⋯
+const CAMPO_ARUBA: Record<string, string> = {
+  marca: 'Marca', modelo: 'Modelo', hostname: 'Hostname', serie: 'Serie', mac: 'MAC', ip: 'IP', 'atributos.firmware': 'Firmware',
+  garantiaFin: 'Fin de garantía', fechaCompra: 'Fecha de compra (fabricación)', 'atributos.fabricacion': 'Fabricación',
+  'atributos.numeroParte': 'N.º de pieza', 'atributos.suscripcion': 'Suscripción', 'atributos.suscripcionVence': 'Vence suscripción',
+}
+
+// Vista previa de lo que Aruba Central cambia en el inventario; se aplica con APLICAR. Lo que no está en el inventario solo se avisa
+function SincronizarAruba({ onClose, onListo }: { onClose: () => void; onListo: (m: string) => void }) {
+  const [plan, setPlan] = useState<ArubaPlan | null>(null)
+  const [err, setErr] = useState('')
+  const [guardando, setGuardando] = useState(false)
+  useEffect(() => { inventarioApi.arubaVistaPrevia().then(setPlan).catch(e => setErr((e as Error).message)) }, [])
+  const nada = !!plan && plan.actualizar.length === 0
+  const aplicar = async () => {
+    if (!plan || nada) { onClose(); return }
+    setGuardando(true)
+    try {
+      const r = await inventarioApi.arubaSincronizar()
+      onListo(`Aruba Central: ${r.actualizados} CI actualizados${r.noEstan ? ` · ${r.noEstan} switches de Aruba no están en el inventario (regístralos a mano)` : ''}`)
+    } catch (e) { setErr((e as Error).message) } finally { setGuardando(false) }
+  }
+  const subtitulo = { fontWeight: 700, fontSize: 14, margin: '14px 0 4px', color: 'var(--tx)' } as const
+  const fila = { padding: '6px 0', borderBottom: '1px solid var(--line)', fontSize: 14 } as const
+  return (
+    <Modal titulo="Traer datos de Aruba Central" onClose={onClose} onGuardar={aplicar} guardando={guardando} error={err} textoGuardar={nada ? 'CERRAR' : 'APLICAR'}>
+      {!plan ? (!err && <div className="bit-note">Leyendo Aruba Central…</div>) : <>
+        <div className="bit-note">
+          {plan.total} switches en Aruba · <b>{plan.actualizar.length}</b> CI por actualizar · {plan.sinCambios} ya al día · <b>{plan.noEstan.length}</b> no están en el inventario.
+          Marca, modelo y hostname solo se llenan si están vacíos; serie, MAC, IP y firmware siguen a Aruba. Cada cambio queda en el historial del CI.
+        </div>
+        <div className="bit-note mt-1">
+          {!plan.greenlake.configurado ? 'HPE GreenLake sin configurar: no se traen garantía, fabricación ni suscripción (Admin → Configuración → Aruba Central).'
+            : plan.greenlake.error ? <span style={{ color: 'oklch(var(--c-warn))' }}>GreenLake: {plan.greenlake.error}. Se trae solo lo de Aruba.</span>
+            : `HPE GreenLake: ${plan.greenlake.dispositivos} dispositivos · garantía y suscripción siguen a GreenLake; la fecha de compra se llena con la de fabricación solo si está vacía.`}
+        </div>
+        {plan.actualizar.length > 0 && <>
+          <div style={subtitulo}>Por actualizar</div>
+          <div style={{ maxHeight: 320, overflowY: 'auto' }}>
+            {plan.actualizar.map(x => (
+              <div key={x.id} style={fila}>
+                <b className="inv-mono">{x.codigo}</b> {x.nombre} <span className="bit-note">(une por {x.por})</span>
+                <div className="bit-note" style={{ overflowWrap: 'anywhere' }}>
+                  {Object.entries(x.cambios).map(([k, [antes, despues]]) => `${CAMPO_ARUBA[k] ?? k}: ${antes || '—'} → ${despues}`).join(' · ')}
+                </div>
+              </div>
+            ))}
+          </div>
+        </>}
+        {plan.noEstan.length > 0 && <>
+          <div style={subtitulo}>En Aruba pero no en el inventario (regístralos con «Registrar CI»)</div>
+          {plan.noEstan.map(x => (
+            <div key={x.serial} style={fila}>
+              <b>{x.nombre ?? x.serial}</b> <span className="bit-note">{[x.sede, x.modelo, x.ip, `serie ${x.serial}`, x.mac && `MAC ${x.mac}`].filter(Boolean).join(' · ')}</span>
+            </div>
+          ))}
+        </>}
+      </>}
+    </Modal>
+  )
+}
+
 function CambiarEstado({ a, cat, onClose, onListo }: { a: Activo; cat: Catalogos; onClose: () => void; onListo: (m: string) => void }) {
   const [estado, setEstado] = useState(a.estado)
   const [err, setErr] = useState('')
