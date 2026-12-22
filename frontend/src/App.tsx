@@ -8,6 +8,7 @@ import { Dashboard }       from './pages/Dashboard'
 import { Vias }            from './pages/Vias'
 import { Incidentes }      from './pages/Incidentes'
 import { ReporteSLA }      from './pages/ReporteSLA'
+import { AnalisisCaidas }  from './pages/AnalisisCaidas'
 import { Reportes }        from './pages/Reportes'
 import { ReporteDiario }   from './pages/ReporteDiario'
 import { Discrepancias }   from './pages/Discrepancias'
@@ -91,6 +92,7 @@ export default function App() {
         <Route path="/muro/noc"        element={muro(<NocMuro />)} />
         <Route path="/incidentes"      element={muro(<Incidentes />)} />
         <Route path="/reporte"         element={muro(<ReporteSLA />)} />
+        <Route path="/analisis-caidas" element={muro(<AnalisisCaidas />)} />
         <Route path="/reportes"        element={muro(<Reportes />)} />
         <Route path="/reporte-diario"  element={muro(<ReporteDiario />)} />
         <Route path="/discrepancias"   element={muro(<Discrepancias />)} />

@@ -76,7 +76,7 @@ public partial class InventarioController
         if (!string.IsNullOrWhiteSpace(q)) partes.Add($"búsqueda “{q.Trim()}”");
         if (categoriaId is { } c) partes.Add($"categoría {await db.InvCategorias.Where(x => x.Id == c).Select(x => x.Nombre).FirstOrDefaultAsync()}");
         if (sedeId is { } s) partes.Add($"sede {await db.InvSedes.Where(x => x.Id == s).Select(x => x.Nombre).FirstOrDefaultAsync()}");
-        partes.Add(string.IsNullOrWhiteSpace(estado) ? "vigentes (sin retirados)" : estado == EstadoTodos ? "incluye retirados" : $"estado {estado}");
+        partes.Add(string.IsNullOrWhiteSpace(estado) ? "todos (sin retirados)" : estado == EstadoTodos ? "incluye retirados" : $"estado {estado}");
         if (!string.IsNullOrWhiteSpace(criticidad)) partes.Add($"criticidad {criticidad}");
         if (personaId == 0) partes.Add("sin custodio");
         else if (personaId is { } p) partes.Add($"custodio {await db.InvPersonas.Where(x => x.Id == p).Select(x => x.Apellidos + " " + x.Nombres).FirstOrDefaultAsync()}");

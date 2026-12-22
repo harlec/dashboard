@@ -219,14 +219,16 @@ export function Activos({ cat }: { cat: Catalogos }) {
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '2fr repeat(6, minmax(0, 1fr))', gap: 10, padding: 16, borderBottom: '1px solid var(--line)' }}>
-        <Campo label="Buscar"><input type="search" className="bit-input w-full" placeholder={'Código, nombre, serie, IP, línea, custodio, zona… (palabras combinadas; "frase exacta")'}
+        <Campo label="Buscar"><input type="search" className="bit-input w-full" placeholder={'Código, nombre, marca, modelo, serie, IP, línea, custodio, sede… (palabras combinadas; "frase exacta")'}
           value={q} onChange={e => setQ(e.target.value)} /></Campo>
         <Campo label="Categoría"><Combo value={filtros.categoriaId ?? ''} onChange={v => setP({ categoria: v })}
           opciones={[{ id: '', texto: 'Todas' }, ...categoriasFiltro.map(c => ({ id: c.id, texto: c.nombre }))]} /></Campo>
         <Campo label="Sede"><Combo value={filtros.sedeId ?? ''} onChange={v => setP({ sede: v })}
           opciones={[{ id: '', texto: 'Todas' }, ...cat.sedes.map(s => ({ id: s.id, texto: s.nombre }))]} /></Campo>
         <Campo label="Estado"><Combo value={filtros.estado ?? ''} onChange={v => setP({ estado: v })}
-          opciones={[{ id: '', texto: 'Vigentes' }, ...cat.estados.map(s => ({ id: s.id, texto: s.nombre })), { id: 'todos', texto: 'Todos (con retirados)' }]} /></Campo>
+          opciones={[{ id: '', texto: 'Todos' }, ...cat.estados.map(s => ({ id: s.id, texto: s.nombre })),
+            // "todos" (incluye retirados) solo llega al abrir un CI por su código; no se ofrece en la lista
+            ...(filtros.estado === 'todos' ? [{ id: 'todos', texto: 'Incluye retirados' }] : [])]} /></Campo>
         <Campo label="Criticidad"><Combo value={filtros.criticidad ?? ''} onChange={v => setP({ criticidad: v })}
           opciones={[{ id: '', texto: 'Todas' }, ...cat.criticidades.map(s => ({ id: s.id, texto: s.nombre }))]} /></Campo>
         <Campo label="Custodio"><Combo value={filtros.personaId ?? ''} onChange={v => setP({ custodio: v })}

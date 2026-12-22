@@ -1,6 +1,6 @@
 import {
   ArchiveBoxIcon, BookOpenIcon, ChartBarIcon, Cog6ToothIcon, DocumentTextIcon, ExclamationTriangleIcon, GlobeAltIcon,
-  MapIcon, PhoneArrowUpRightIcon, ScaleIcon, SignalIcon, ShieldExclamationIcon, Squares2X2Icon, TruckIcon, ViewfinderCircleIcon, WrenchScrewdriverIcon,
+  MapIcon, PhoneArrowUpRightIcon, PresentationChartLineIcon, ScaleIcon, SignalIcon, ShieldExclamationIcon, Squares2X2Icon, TruckIcon, ViewfinderCircleIcon, WrenchScrewdriverIcon,
 } from '@heroicons/react/24/outline'
 
 type Icono = typeof Squares2X2Icon
@@ -26,6 +26,7 @@ const NAV: NavEntrada[] = [
   { label: 'Incidencias', Icon: ShieldExclamationIcon, hijos: [
     { to: '/incidentes', label: 'Incidentes',  Icon: ExclamationTriangleIcon },
     { to: '/reporte',    label: 'Reporte SLA', Icon: ChartBarIcon },
+    { to: '/analisis-caidas', label: 'Análisis de caídas', Icon: PresentationChartLineIcon },
     { to: '/bitacora',   label: 'Bitácora',    Icon: BookOpenIcon, soloTi: true },
   ] },
   { to: '/inventario', label: 'Inventario', Icon: ArchiveBoxIcon, soloTi: true },

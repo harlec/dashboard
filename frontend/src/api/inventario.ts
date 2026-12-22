@@ -77,7 +77,7 @@ export interface Resumen {
   porRevisar: number; conFaltantes: number
   porSede: Conteo[]; porTipo: Conteo[]; porCategoria: Conteo[]; porEstado: Conteo[]
 }
-// estado: '' = vigentes (sin retirados), 'todos' = con retirados. personaId 0 = sin custodio.
+// estado: '' = todos menos los retirados, 'todos' = con retirados. personaId 0 = sin custodio.
 export interface Filtros {
   q?: string; tipo?: string; claseId?: number | ''; sedeId?: number | ''; categoriaId?: number | ''; estado?: string
   criticidad?: string; personaId?: number | ''; operador?: string; alerta?: string   // revisar | faltan | todas

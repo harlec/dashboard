@@ -119,7 +119,15 @@ public partial class InventarioController(AppDbContext db, AuditService audit, I
                 || (x.Serie != null && x.Serie.Contains(t)) || (x.Hostname != null && x.Hostname.Contains(t))
                 || (x.Ip != null && x.Ip.Contains(t)) || (x.NumeroLinea != null && x.NumeroLinea.Contains(t)) || (x.Operador != null && x.Operador.Contains(t)) || (x.ZonaTexto != null && x.ZonaTexto.Contains(t)) || (x.CodigoInventario != null && x.CodigoInventario.Contains(t))
                 || (x.CustodioArea != null && x.CustodioArea.Contains(t))
-                || (x.Persona != null && (x.Persona.Apellidos + " " + x.Persona.Nombres).Contains(t)));
+                || (x.Persona != null && ((x.Persona.Apellidos + " " + x.Persona.Nombres).Contains(t)
+                    || (x.Persona.Area != null && x.Persona.Area.Contains(t)) || (x.Persona.CodigoSap != null && x.Persona.CodigoSap.Contains(t))))
+                // Marca, modelo y demás datos del equipo: "cisco switch", "meraki", "9200L"
+                || (x.Marca != null && x.Marca.Contains(t)) || (x.Modelo != null && x.Modelo.Contains(t))
+                || (x.Mac != null && x.Mac.Contains(t)) || (x.Dominio != null && x.Dominio.Contains(t))
+                || (x.PlanTarifario != null && x.PlanTarifario.Contains(t)) || (x.CentroCosto != null && x.CentroCosto.Contains(t))
+                || (x.Notas != null && x.Notas.Contains(t)) || (x.Atributos != null && x.Atributos.Contains(t))
+                || x.Estado.Contains(t) || x.Sede.Nombre.Contains(t) || (x.Zona != null && x.Zona.Nombre.Contains(t))
+                || db.InvClases.Any(k => k.Id == x.Categoria.ClaseId && k.Nombre.Contains(t)));
         }
         return r;
     }

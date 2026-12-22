@@ -1,0 +1,71 @@
+diff --git a/docker-compose.server.yml b/docker-compose.server.yml
+index 3bd500a..9a659b3 100644
+--- a/docker-compose.server.yml
++++ b/docker-compose.server.yml
+@@ -72,12 +72,52 @@ services:
+       # Monitoreo de red: API key de solo lectura del firewall (nombre de la variable = net_device.secret_ref).
+       # Definirla en .env (fuera de git). La huella TLS del firewall va en net_device.cert_sha256.
+       NETMON_FW_LIMA_KEY: ${NETMON_FW_LIMA_KEY:-}
++      # Receptor SMTP propio de las cámaras: clave compartida con el contenedor smtp-receptor (header X-Api-Key en
++      # POST /api/interno/camaras/correo). Sin valor, esa entrada responde 403. Generar: openssl rand -hex 32
++      SMTP_RECEPTOR_KEY: ${SMTP_RECEPTOR_KEY:-}
+       TZ: America/Lima
++    networks: [default, receptor]
+     depends_on:
+       sqlserver:
+         condition: service_healthy
+     restart: unless-stopped
+ 
++  # Receptor SMTP de las cámaras (backend/SmtpReceptor): las cámaras mandan su correo aquí en vez de a Gmail. Solo
++  # recibe (nunca reenvía), exige usuario/contraseña sobre TLS y bloquea IPs con contraseñas fallidas. Está en su propia
++  # red con el backend: no ve la base de datos. Puertos: 465 (SSL) y 587 (STARTTLS); el firewall de la red debe
++  # reenviar el que se use desde la IP pública (fen.aunor.pe → 190.187.104.75).
++  smtp-receptor:
++    build: ./backend/SmtpReceptor
++    ports:
++      - "465:2465"
++      - "587:2587"
++    environment:
++      # Usuario y contraseña que se configuran en las cámaras (contraseña de 12+ caracteres). Definirlos en .env.
++      SMTP_USUARIO: ${SMTP_RECEPTOR_USUARIO:-}
++      SMTP_CLAVE: ${SMTP_RECEPTOR_CLAVE:-}
++      SMTP_RECEPTOR_KEY: ${SMTP_RECEPTOR_KEY:-}
++      SMTP_NOMBRE: ${SMTP_RECEPTOR_NOMBRE:-fen.aunor.pe}
++      RECEPTOR_BACKEND_URL: http://backend:5000/api/interno/camaras/correo
++      # Opcional: certificado PEM (ej. el de Let's Encrypt de fen.aunor.pe); hay que montar su carpeta en volumes
++      # (ej. - /opt/smtp-certs:/certs:ro) y poner aquí /certs/fullchain.pem y /certs/privkey.pem. Sin él, autofirmado.
++      SMTP_CERT_PEM: ${SMTP_RECEPTOR_CERT_PEM:-}
++      SMTP_KEY_PEM: ${SMTP_RECEPTOR_KEY_PEM:-}
++      TZ: America/Lima
++    volumes:
++      - smtp_data:/data
++    read_only: true
++    tmpfs:
++      - /tmp
++    cap_drop: [ALL]
++    security_opt:
++      - no-new-privileges:true
++    mem_limit: 256m
++    cpus: 0.5
++    networks: [receptor]
++    depends_on:
++      - backend
++    restart: unless-stopped
++
+   frontend:
+     build: ./frontend
+     ports:
+@@ -87,7 +127,13 @@ services:
+       - backend
+     restart: unless-stopped
+ 
++networks:
++  default:
++  # Solo backend y smtp-receptor: el receptor (expuesto a internet) no alcanza sqlserver ni el resto
++  receptor:
++
+ volumes:
+   sqlserver_data:
+   audio_data:
+   oficios_data:
++  smtp_data:

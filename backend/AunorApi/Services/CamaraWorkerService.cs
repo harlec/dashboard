@@ -148,54 +148,16 @@ public class CamaraWorkerService(
             using var db = NuevaDb();
             // Cada correo va también a camaras_correos, que se guarda aparte al final (GuardarCorreosAsync)
             var correos = new List<CaidasReglas.Reporte>();
-            void Registrar(string grupo, string camara, DateTime fecha) => correos.Add(new(grupo, camara, fecha));
 
             foreach (var uid in nuevos)
             {
                 if (ct.IsCancellationRequested) break;
                 var msg = await inbox.GetMessageAsync(uid, ct);
-                var texto = TextoCompleto(msg);
-                var fecha = FechaEvento(texto, msg.Date.UtcDateTime);
-
-                // Cámara de puente (PTE_CARRIZAL_01): se guarda por su código
-                if (ParsePuente(texto) is { } pte)
+                if (await RegistrarCorreoAsync(db, TextoCompleto(msg), msg.Subject, msg.From.ToString(), msg.Date.UtcDateTime, c.Ids, ct) is { } r)
                 {
-                    Registrar("puentes", pte, fecha);
-                    var hp = await db.CamarasPuentesHeartbeat.FirstOrDefaultAsync(x => x.Codigo == pte, ct);
-                    if (hp is null) { hp = new CamaraPuenteHeartbeat { Codigo = pte }; db.CamarasPuentesHeartbeat.Add(hp); }
-                    if (hp.UltimoEmail is null || fecha > hp.UltimoEmail)
-                    {
-                        hp.UltimoEmail = fecha;
-                        hp.Asunto = Recortar(msg.Subject, 255);
-                        hp.Remitente = Recortar(msg.From.ToString(), 150);
-                    }
-                    hp.Actualizado = DateTime.UtcNow;
-                    await db.SaveChangesAsync(ct);
-                    continue;
+                    correos.Add(r);
+                    await AvisarAsync(hub, r, ct);
                 }
-
-                var camId = ParseCameraId(texto);
-                // Sin lista de cámaras configurada se aceptan todas
-                if (camId is <= 0 or > 255 || (c.Ids.Count > 0 && !c.Ids.Contains(camId))) continue;
-
-                Registrar("monitoreo", camId.ToString("00"), fecha);
-                var row = await db.CamarasHeartbeat.FirstOrDefaultAsync(x => x.Camara == camId, ct);
-                if (row is null)
-                {
-                    row = new CamaraHeartbeat { Camara = (byte)camId, Creado = DateTime.UtcNow };
-                    db.CamarasHeartbeat.Add(row);
-                }
-                if (row.UltimoEmail is null || fecha > row.UltimoEmail)
-                {
-                    row.UltimoEmail = fecha;
-                    row.Asunto = msg.Subject;
-                    row.Remitente = msg.From.ToString();
-                }
-                row.Actualizado = DateTime.UtcNow;
-                await db.SaveChangesAsync(ct);
-
-                int minDesde = (int)(DateTime.UtcNow - fecha).TotalMinutes;
-                await hub.Clients.All.SendAsync("CamaraUpdated", camId, fecha, minDesde, minDesde <= OnlineMin, ct);
             }
             await client.DisconnectAsync(true, ct);
             await GuardarCorreosAsync(correos, ct);
@@ -208,24 +170,81 @@ public class CamaraWorkerService(
         }
     }
 
+    // Un correo de cámara, venga de Gmail (este worker) o del receptor SMTP propio (CamarasCorreoController): si trae
+    // PTE_NOMBRE_NN o CAM_MON_NN actualiza el último correo de esa cámara y devuelve el reporte para camaras_correos;
+    // si no trae código (o la cámara no está en la lista de la cuenta) devuelve null. ids vacío = se aceptan todas.
+    public static async Task<CaidasReglas.Reporte?> RegistrarCorreoAsync(AppDbContext db, string texto, string? asunto,
+        string? remitente, DateTime fechaCorreoUtc, IReadOnlySet<int>? ids, CancellationToken ct)
+    {
+        var fecha = FechaEvento(texto, fechaCorreoUtc);
+
+        // Cámara de puente (PTE_CARRIZAL_01): se guarda por su código
+        if (ParsePuente(texto) is { } pte)
+        {
+            var hp = await db.CamarasPuentesHeartbeat.FirstOrDefaultAsync(x => x.Codigo == pte, ct);
+            if (hp is null) { hp = new CamaraPuenteHeartbeat { Codigo = pte }; db.CamarasPuentesHeartbeat.Add(hp); }
+            if (hp.UltimoEmail is null || fecha > hp.UltimoEmail)
+            {
+                hp.UltimoEmail = fecha;
+                hp.Asunto = Recortar(asunto, 255);
+                hp.Remitente = Recortar(remitente, 150);
+            }
+            hp.Actualizado = DateTime.UtcNow;
+            await db.SaveChangesAsync(ct);
+            return new("puentes", pte, fecha);
+        }
+
+        var camId = ParseCameraId(texto);
+        if (camId is <= 0 or > 255 || (ids is { Count: > 0 } && !ids.Contains(camId))) return null;
+
+        var row = await db.CamarasHeartbeat.FirstOrDefaultAsync(x => x.Camara == camId, ct);
+        if (row is null)
+        {
+            row = new CamaraHeartbeat { Camara = (byte)camId, Creado = DateTime.UtcNow };
+            db.CamarasHeartbeat.Add(row);
+        }
+        if (row.UltimoEmail is null || fecha > row.UltimoEmail)
+        {
+            row.UltimoEmail = fecha;
+            row.Asunto = asunto;
+            row.Remitente = remitente;
+        }
+        row.Actualizado = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+        return new("monitoreo", camId.ToString("00"), fecha);
+    }
+
+    // Aviso en vivo al tablero (solo las de monitoreo tienen el evento CamaraUpdated)
+    public static Task AvisarAsync(IHubContext<MonitorHub> hub, CaidasReglas.Reporte r, CancellationToken ct)
+    {
+        if (r.Grupo != "monitoreo") return Task.CompletedTask;
+        int minDesde = (int)(DateTime.UtcNow - r.Fecha).TotalMinutes;
+        return hub.Clients.All.SendAsync("CamaraUpdated", int.Parse(r.Equipo), r.Fecha, minDesde, minDesde <= OnlineMin, ct);
+    }
+
     // Registro de correos (camaras_correos), con su propio contexto: si falla, se anota en el log y el estado de las
     // cámaras sigue al día. Al reiniciar se releen correos ya guardados (la búsqueda de Gmail es por día, no por hora):
     // se descartan los que ya están.
     async Task GuardarCorreosAsync(List<CaidasReglas.Reporte> correos, CancellationToken ct)
     {
-        if (correos.Count == 0) return;
         try
         {
             using var db = NuevaDb();
-            DateTime min = correos.Min(x => x.Fecha), max = correos.Max(x => x.Fecha);
-            var ya = (await db.CamarasCorreos.AsNoTracking().Where(x => x.Fecha >= min && x.Fecha <= max)
-                    .Select(x => new { x.Grupo, x.Camara, x.Fecha }).ToListAsync(ct))
-                .Select(x => new CaidasReglas.Reporte(x.Grupo, x.Camara, x.Fecha)).ToHashSet();
-            foreach (var r in correos.Distinct().Where(ya.Add))
-                db.CamarasCorreos.Add(new CamaraCorreo { Grupo = r.Grupo, Camara = r.Equipo, Fecha = r.Fecha });
-            await db.SaveChangesAsync(ct);
+            await GuardarCorreosAsync(db, correos, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { log.LogError(ex, "Error guardando el registro de correos de cámaras"); }
+    }
+
+    public static async Task GuardarCorreosAsync(AppDbContext db, IReadOnlyCollection<CaidasReglas.Reporte> correos, CancellationToken ct)
+    {
+        if (correos.Count == 0) return;
+        DateTime min = correos.Min(x => x.Fecha), max = correos.Max(x => x.Fecha);
+        var ya = (await db.CamarasCorreos.AsNoTracking().Where(x => x.Fecha >= min && x.Fecha <= max)
+                .Select(x => new { x.Grupo, x.Camara, x.Fecha }).ToListAsync(ct))
+            .Select(x => new CaidasReglas.Reporte(x.Grupo, x.Camara, x.Fecha)).ToHashSet();
+        foreach (var r in correos.Distinct().Where(ya.Add))
+            db.CamarasCorreos.Add(new CamaraCorreo { Grupo = r.Grupo, Camara = r.Equipo, Fecha = r.Fecha });
+        await db.SaveChangesAsync(ct);
     }
 
     // Igual que el sistema anterior (PHP): una cámara está en línea si su último correo tiene 90 min o menos
@@ -311,7 +330,7 @@ public class CamaraWorkerService(
         catch (ArgumentException) { return fechaCorreoUtc; }
     }
 
-    static TimeZoneInfo ZonaLima()
+    public static TimeZoneInfo ZonaLima()
     {
         foreach (var id in new[] { "America/Lima", "SA Pacific Standard Time" })
             try { return TimeZoneInfo.FindSystemTimeZoneById(id); } catch (TimeZoneNotFoundException) { }
