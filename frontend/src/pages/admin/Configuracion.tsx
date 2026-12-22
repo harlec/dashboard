@@ -1,4 +1,4 @@
-import { CheckIcon, PlayIcon, XMarkIcon, PaintBrushIcon, SignalIcon, BellIcon, ChartBarSquareIcon, EnvelopeIcon, SpeakerWaveIcon, PuzzlePieceIcon, EllipsisHorizontalIcon, PhoneArrowUpRightIcon, VideoCameraIcon, ServerStackIcon } from '@heroicons/react/24/outline'
+import { CheckIcon, PlayIcon, XMarkIcon, PaintBrushIcon, SignalIcon, BellIcon, ChartBarSquareIcon, EnvelopeIcon, SpeakerWaveIcon, PuzzlePieceIcon, EllipsisHorizontalIcon, PhoneArrowUpRightIcon, VideoCameraIcon, ServerStackIcon, WifiIcon } from '@heroicons/react/24/outline'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Field, Input } from '../../components/admin/FormModal'
 import { PostesSosConfig } from '../../components/admin/PostesSosConfig'
@@ -55,6 +55,9 @@ const LABELS: Record<string, { label: string; desc: string; type?: string }> = {
   greenlake_client_id:     { label: 'GreenLake · 2. Client ID', desc: 'Client ID de ese cliente de API de la plataforma GreenLake' },
   greenlake_client_secret: { label: 'GreenLake · 3. Client Secret', desc: 'Se muestra una sola vez al crear el cliente en GreenLake', type: 'password' },
   aruba_intervalo_min: { label: 'Cada cuántos minutos consultar', desc: 'Minutos entre lecturas de Aruba Central (por defecto 2; hay un límite de consultas por hora)' },
+  meraki_api_key:       { label: '1. API key de Meraki', desc: 'Dashboard de Meraki → Organization → Settings: activar el acceso a la API; luego tu perfil (My Profile) → API access → Generate API key. Tiene los permisos de tu usuario: mejor uno de solo lectura', type: 'password' },
+  meraki_org_id:        { label: 'Organización (opcional)', desc: 'ID de la organización de Meraki. Vacío = todas las organizaciones a las que la API key tiene acceso (lo normal)' },
+  meraki_intervalo_min: { label: 'Cada cuántos minutos consultar', desc: 'Minutos entre lecturas de Meraki (por defecto 5)' },
   consolidado_conn:  { label: 'Consolidado (OCR/Discrepancias) — Cadena de conexión', desc: 'Cadena de conexión SQL Server a la base externa "Consolidado" usada por OCR Placas y Discrepancias. Ej: Server=host,1433;Database=nombre;User Id=usuario;Password=clave;TrustServerCertificate=True', type: 'password' },
 }
 
@@ -83,6 +86,8 @@ export function AdminConfiguracion() {
   const [testCamResult, setTestCamResult] = useState<{ ok: boolean; message: string } | null>(null)
   const [testingPte, setTestingPte] = useState(false)
   const [testPteResult, setTestPteResult] = useState<{ ok: boolean; message: string } | null>(null)
+  const [testingMeraki, setTestingMeraki] = useState(false)
+  const [testMerakiResult, setTestMerakiResult] = useState<{ ok: boolean; message: string } | null>(null)
   const [testingGl, setTestingGl] = useState(false)
   const [testGlResult, setTestGlResult] = useState<{ ok: boolean; message: string } | null>(null)
   const [testingAruba, setTestingAruba] = useState(false)
@@ -287,6 +292,20 @@ export function AdminConfiguracion() {
       setTestArubaResult({ ok: false, message: 'No se pudo contactar al servidor.' })
     } finally {
       setTestingAruba(false)
+    }
+  }
+
+  const testMeraki = async () => {
+    setTestingMeraki(true)
+    setTestMerakiResult(null)
+    try {
+      const r = await fetch('/api/aruba/probar-meraki', { method: 'POST', credentials: 'include' })
+      const data = await r.json().catch(() => ({}))
+      setTestMerakiResult({ ok: r.ok, message: data.message ?? (r.ok ? 'Conexión correcta.' : 'No se pudo conectar.') })
+    } catch {
+      setTestMerakiResult({ ok: false, message: 'No se pudo contactar al servidor.' })
+    } finally {
+      setTestingMeraki(false)
     }
   }
 
@@ -604,6 +623,11 @@ export function AdminConfiguracion() {
         {prueba('greenlake_client_id', 'Probar GreenLake',
           'Guarda la URL del emisor, el Client ID y el Client Secret de GreenLake primero. Lee los dispositivos de la plataforma y dice cuántos tienen garantía informada y cuántos switches de Aruba Central encuentra. Con esto, «Traer de Aruba Central» en Inventario también trae garantía, fabricación, número de pieza y suscripción.',
           'Probar GreenLake', 'Conectando…', testingGl, testGreenLake, testGlResult)}</>) },
+    { id: 'meraki', label: 'Meraki', Icon: WifiIcon,
+      claves: ['meraki_api_key', 'meraki_org_id', 'meraki_intervalo_min'],
+      contenido: () => prueba('meraki_api_key', 'Probar Meraki',
+        'Guarda la API key primero. Lee las organizaciones, los equipos y sus licencias, y dice cuántos equipos hay, cuántos en línea y cuántos tienen el vencimiento de su licencia. Después, en Inventario, «Traer de Meraki» completa los equipos y la lista del inventario muestra si están en línea.',
+        'Probar Meraki', 'Conectando…', testingMeraki, testMeraki, testMerakiResult) },
     { id: 'integraciones', label: 'Integraciones', Icon: PuzzlePieceIcon, claves: ['consolidado_conn'] },
   ]
 

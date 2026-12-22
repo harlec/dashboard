@@ -11,7 +11,7 @@ namespace AunorApi.Controllers;
 [ApiController]
 [Route("api/aruba")]
 [Authorize]
-public class ArubaController(AppDbContext db, ArubaCentralService aruba, GreenLakeService greenlake) : ControllerBase
+public class ArubaController(AppDbContext db, ArubaCentralService aruba, GreenLakeService greenlake, MerakiService meraki) : ControllerBase
 {
     [HttpGet("switches")]
     public async Task<IActionResult> Switches()
@@ -69,6 +69,15 @@ public class ArubaController(AppDbContext db, ArubaCentralService aruba, GreenLa
         {
             return BadRequest(new { ok = false, message = ex.Message });
         }
+    }
+
+    // Prueba la API key de Meraki (Admin → Configuración → Meraki)
+    [HttpPost("probar-meraki")]
+    [Authorize(Roles = "admin")]
+    public async Task<IActionResult> ProbarMeraki(CancellationToken ct)
+    {
+        var (ok, mensaje) = await meraki.ProbarAsync(ct);
+        return ok ? Ok(new { ok, message = mensaje }) : BadRequest(new { ok, message = mensaje });
     }
 
     static object Proyectar(ArubaSwitch s) => new

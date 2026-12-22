@@ -36,8 +36,8 @@ export function Dashboard() {
     { titulo: 'Sin responsable', valor: r?.sinResponsable, nota: 'sin persona asignada' },
     { titulo: 'Con alertas', valor: r ? r.porRevisar + r.conFaltantes : undefined, nota: `${r?.porRevisar ?? 0} por revisar · ${r?.conFaltantes ?? 0} con datos faltantes` },
     { titulo: 'Garantías', valor: r?.garantiaPorVencer, nota: `por vencer en 90 días · ${r?.garantiaVencida ?? 0} vencidas` },
-    { titulo: 'Suscripciones Central', valor: r ? r.suscripcionPorVencer : undefined,
-      nota: r?.suscripciones ? `por vencer en 90 días · ${r.suscripcionVencida} vencidas · ${r.suscripciones} con suscripción` : 'aún sin datos de GreenLake' },
+    { titulo: 'Suscripciones y licencias', valor: r ? r.suscripcionPorVencer : undefined,
+      nota: r?.suscripciones ? `por vencer en 90 días · ${r.suscripcionVencida} vencidas · ${r.suscripciones} equipos` : 'aún sin datos de Aruba/GreenLake o Meraki' },
   ]
   return (
     <>

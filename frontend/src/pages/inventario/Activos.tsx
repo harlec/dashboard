@@ -31,7 +31,7 @@ function EstadoBadge({ estado }: { estado: string }) {
 
 // Debe coincidir con InventarioReglas.DiasAvisoSuscripcion
 const DIAS_AVISO_SUSCRIPCION = 90
-// Suscripción de Aruba Central (atributo suscripcionVence, lo trae GreenLake): aviso si vence pronto o ya venció
+// Suscripción de Aruba Central (GreenLake) o licencia de Meraki (atributo suscripcionVence): aviso si vence pronto o ya venció
 function avisoSuscripcion(a: Activo): { texto: string; titulo: string; vencida: boolean } | null {
   let vence: unknown
   try { vence = a.atributos ? (JSON.parse(a.atributos) as Record<string, unknown>).suscripcionVence : null } catch { vence = null }
@@ -40,8 +40,8 @@ function avisoSuscripcion(a: Activo): { texto: string; titulo: string; vencida: 
   if (dias > DIAS_AVISO_SUSCRIPCION) return null
   const fecha = fechaCorta(vence)
   return dias < 0
-    ? { texto: 'SUSCRIPCIÓN VENCIDA', titulo: `La suscripción de Aruba Central venció el ${fecha}`, vencida: true }
-    : { texto: `SUSCRIPCIÓN ${fecha}`, titulo: `La suscripción de Aruba Central vence en ${dias} día${dias === 1 ? '' : 's'} (${fecha})`, vencida: false }
+    ? { texto: 'SUSCRIPCIÓN VENCIDA', titulo: `La suscripción o licencia venció el ${fecha}`, vencida: true }
+    : { texto: `SUSCRIPCIÓN ${fecha}`, titulo: `La suscripción o licencia vence en ${dias} día${dias === 1 ? '' : 's'} (${fecha})`, vencida: false }
 }
 
 const fechaCorta = (iso: string) => { const [a, m, d] = iso.slice(0, 10).split('-'); return `${d}/${m}/${a}` }
@@ -102,7 +102,15 @@ export function Activos({ cat }: { cat: Catalogos }) {
   const [seleccion, setSeleccion] = useState<Set<number>>(new Set())
   const [confirmarVarios, setConfirmarVarios] = useState(false)
   const [borrando, setBorrando] = useState(false)
-  const [aruba, setAruba] = useState(false)
+  const [nube, setNube] = useState<'aruba' | 'meraki' | null>(null)
+  // Estado en vivo (Meraki / Aruba Central) por serie; se refresca cada minuto
+  const [enVivo, setEnVivo] = useState<Record<string, { fuente: string; estado?: string; enLinea: boolean; visto?: string }>>({})
+  useEffect(() => {
+    const cargar = () => { inventarioApi.estadoNube().then(r => setEnVivo(r.porSerie)).catch(() => {}) }
+    cargar()
+    const id = setInterval(cargar, 60_000)
+    return () => clearInterval(id)
+  }, [])
   useEffect(() => { setSeleccion(new Set()); setConfirmarVarios(false) }, [clave])
 
   useEffect(() => { inventarioApi.personas().then(setPersonas).catch(() => {}) }, [])
@@ -235,7 +243,7 @@ export function Activos({ cat }: { cat: Catalogos }) {
     filtros.estado === 'todos' ? 'incluye retirados' : filtros.estado ? nombreEstado(filtros.estado) : '',
     filtros.criticidad ? `criticidad ${filtros.criticidad.toLowerCase()}` : '',
     filtros.personaId === 0 ? 'sin custodio' : filtros.personaId ? `a cargo de ${personas.find(p => p.id === filtros.personaId)?.apellidos ?? 'la persona elegida'}` : '',
-    filtros.alerta === 'suscripcion' ? `suscripción de Central por vencer en ${DIAS_AVISO_SUSCRIPCION} días o vencida`
+    filtros.alerta === 'suscripcion' ? `suscripción o licencia por vencer en ${DIAS_AVISO_SUSCRIPCION} días o vencida`
       : filtros.alerta ? ({ revisar: 'por revisar', faltan: 'con datos faltantes' }[filtros.alerta] ?? 'con alertas') + (filtros.estado ? '' : ' (incluye retirados)') : '',
     filtros.q ? `que contienen “${filtros.q}”` : '',
   ].filter(Boolean).join(' · ')
@@ -245,8 +253,10 @@ export function Activos({ cat }: { cat: Catalogos }) {
       <div className="flex flex-wrap items-center justify-between gap-2" style={{ padding: '14px 16px 0' }}>
         <div role="status" className="bit-note">{aviso}</div>
         <div className="flex flex-wrap gap-2">
-          {esAdmin && <button className="bit-btn-sec" title="Completa los switches con marca, modelo, serie, MAC, IP y firmware de Aruba Central y da de alta los que faltan"
-            onClick={() => { setAviso(''); setAruba(true) }}>Traer de Aruba Central</button>}
+          {esAdmin && <button className="bit-btn-sec" title="Completa los switches con lo que reportan Aruba Central y HPE GreenLake (serie, MAC, IP, firmware, suscripción) y avisa los que faltan"
+            onClick={() => { setAviso(''); setNube('aruba') }}>Traer de Aruba Central</button>}
+          {esAdmin && <button className="bit-btn-sec" title="Completa los equipos Meraki (serie, MAC, IP, firmware, vencimiento de licencia) y avisa los que faltan"
+            onClick={() => { setAviso(''); setNube('meraki') }}>Traer de Meraki</button>}
           <button className="bit-btn-sec" onClick={() => { setAviso(''); setCargando(true) }}>Carga masiva</button>
           <a className="bit-btn-sec" href={inventarioApi.exportarUrl(filtros)} download
             title={clase ? `Una hoja con las columnas de ${clase.nombre}, con los filtros actuales` : 'Una hoja por clase, con los filtros actuales'}>
@@ -336,6 +346,14 @@ export function Activos({ cat }: { cat: Catalogos }) {
                     {a.posibleDuplicado && <span className="inv-badge inv-badge-warn" title="Mismo número de línea o serie que otro registro">REPETIDO</span>}
                     {a.revision.length > 0 && <span className="inv-badge inv-badge-warn" title={a.revision.join('\n')}>POR REVISAR</span>}
                     {(() => {
+                      const v = a.serie ? enVivo[a.serie] : undefined
+                      if (!v) return null
+                      const titulo = `${v.fuente}: ${v.estado ?? 'sin estado'}${v.visto ? ` · visto ${new Date(v.visto).toLocaleString('es-PE')}` : ''}`
+                      return v.enLinea
+                        ? <span title={titulo} aria-label={titulo} style={{ width: 9, height: 9, borderRadius: '50%', background: 'oklch(var(--c-ok))', display: 'inline-block' }} />
+                        : <span className="inv-badge" title={titulo} style={{ color: 'oklch(var(--c-danger))' }}>SIN CONEXIÓN</span>
+                    })()}
+                    {(() => {
                       const s = avisoSuscripcion(a)
                       return s && <span className="inv-badge inv-badge-warn" title={s.titulo}
                         style={s.vencida ? { color: 'oklch(var(--c-danger))' } : undefined}>{s.texto}</span>
@@ -416,7 +434,7 @@ export function Activos({ cat }: { cat: Catalogos }) {
       {cargando && <CargaMasiva cat={cat} claseInicial={clase?.id ?? 0} onClose={() => setCargando(false)}
         onCargado={n => { setCargando(false); setP({}); setVersion(v => v + 1); setAviso(`Se registraron ${n} activos`) }} />}
 
-      {aruba && <SincronizarAruba onClose={() => setAruba(false)} onListo={m => { setAruba(false); setAviso(m); setVersion(v => v + 1) }} />}
+      {nube && <SincronizarNube fuente={nube} onClose={() => setNube(null)} onListo={m => { setNube(null); setAviso(m); setVersion(v => v + 1) }} />}
 
       {rapida?.accion === 'estado' && <CambiarEstado a={rapida.a} cat={cat} onClose={() => setRapida(null)}
         onListo={m => { setRapida(null); setAviso(m); setVersion(v => v + 1) }} />}
@@ -616,35 +634,38 @@ const CAMPO_ARUBA: Record<string, string> = {
   'atributos.numeroParte': 'N.º de pieza', 'atributos.suscripcion': 'Suscripción', 'atributos.suscripcionVence': 'Vence suscripción',
 }
 
-// Vista previa de lo que Aruba Central cambia en el inventario; se aplica con APLICAR. Lo que no está en el inventario solo se avisa
-function SincronizarAruba({ onClose, onListo }: { onClose: () => void; onListo: (m: string) => void }) {
+// Vista previa de lo que Aruba Central o Meraki cambian en el inventario; se aplica con APLICAR. Lo que no está en el inventario solo se avisa
+function SincronizarNube({ fuente, onClose, onListo }: { fuente: 'aruba' | 'meraki'; onClose: () => void; onListo: (m: string) => void }) {
+  const nombre = fuente === 'aruba' ? 'Aruba Central' : 'Meraki'
   const [plan, setPlan] = useState<ArubaPlan | null>(null)
   const [err, setErr] = useState('')
   const [guardando, setGuardando] = useState(false)
-  useEffect(() => { inventarioApi.arubaVistaPrevia().then(setPlan).catch(e => setErr((e as Error).message)) }, [])
+  useEffect(() => {
+    (fuente === 'aruba' ? inventarioApi.arubaVistaPrevia() : inventarioApi.merakiVistaPrevia()).then(setPlan).catch(e => setErr((e as Error).message))
+  }, [fuente])
   const nada = !!plan && plan.actualizar.length === 0
   const aplicar = async () => {
     if (!plan || nada) { onClose(); return }
     setGuardando(true)
     try {
-      const r = await inventarioApi.arubaSincronizar()
-      onListo(`Aruba Central: ${r.actualizados} CI actualizados${r.noEstan ? ` · ${r.noEstan} switches de Aruba no están en el inventario (regístralos a mano)` : ''}`)
+      const r = await (fuente === 'aruba' ? inventarioApi.arubaSincronizar() : inventarioApi.merakiSincronizar())
+      onListo(`${nombre}: ${r.actualizados} CI actualizados${r.noEstan ? ` · ${r.noEstan} equipos de ${nombre} no están en el inventario (regístralos a mano)` : ''}`)
     } catch (e) { setErr((e as Error).message) } finally { setGuardando(false) }
   }
   const subtitulo = { fontWeight: 700, fontSize: 14, margin: '14px 0 4px', color: 'var(--tx)' } as const
   const fila = { padding: '6px 0', borderBottom: '1px solid var(--line)', fontSize: 14 } as const
   return (
-    <Modal titulo="Traer datos de Aruba Central" onClose={onClose} onGuardar={aplicar} guardando={guardando} error={err} textoGuardar={nada ? 'CERRAR' : 'APLICAR'}>
-      {!plan ? (!err && <div className="bit-note">Leyendo Aruba Central…</div>) : <>
+    <Modal titulo={`Traer datos de ${nombre}`} onClose={onClose} onGuardar={aplicar} guardando={guardando} error={err} textoGuardar={nada ? 'CERRAR' : 'APLICAR'}>
+      {!plan ? (!err && <div className="bit-note">Leyendo {nombre}…</div>) : <>
         <div className="bit-note">
-          {plan.total} switches en Aruba · <b>{plan.actualizar.length}</b> CI por actualizar · {plan.sinCambios} ya al día · <b>{plan.noEstan.length}</b> no están en el inventario.
-          Marca, modelo y hostname solo se llenan si están vacíos; serie, MAC, IP y firmware siguen a Aruba. Cada cambio queda en el historial del CI.
+          {plan.total} equipos en {nombre} · <b>{plan.actualizar.length}</b> CI por actualizar · {plan.sinCambios} ya al día · <b>{plan.noEstan.length}</b> no están en el inventario.
+          Marca, modelo y hostname solo se llenan si están vacíos; serie, MAC, IP, firmware y el vencimiento de la suscripción o licencia siguen a {nombre}. Cada cambio queda en el historial del CI.
         </div>
-        <div className="bit-note mt-1">
+        {plan.greenlake && <div className="bit-note mt-1">
           {!plan.greenlake.configurado ? 'HPE GreenLake sin configurar: no se traen garantía, fabricación ni suscripción (Admin → Configuración → Aruba Central).'
             : plan.greenlake.error ? <span style={{ color: 'oklch(var(--c-warn))' }}>GreenLake: {plan.greenlake.error}. Se trae solo lo de Aruba.</span>
             : `HPE GreenLake: ${plan.greenlake.dispositivos} dispositivos · garantía y suscripción siguen a GreenLake; la fecha de compra se llena con la de fabricación solo si está vacía.`}
-        </div>
+        </div>}
         {plan.actualizar.length > 0 && <>
           <div style={subtitulo}>Por actualizar</div>
           <div style={{ maxHeight: 320, overflowY: 'auto' }}>
@@ -659,7 +680,7 @@ function SincronizarAruba({ onClose, onListo }: { onClose: () => void; onListo: 
           </div>
         </>}
         {plan.noEstan.length > 0 && <>
-          <div style={subtitulo}>En Aruba pero no en el inventario (regístralos con «Registrar CI»)</div>
+          <div style={subtitulo}>En {nombre} pero no en el inventario (regístralos con «Registrar CI»)</div>
           {plan.noEstan.map(x => (
             <div key={x.serial} style={fila}>
               <b>{x.nombre ?? x.serial}</b> <span className="bit-note">{[x.sede, x.modelo, x.ip, `serie ${x.serial}`, x.mac && `MAC ${x.mac}`].filter(Boolean).join(' · ')}</span>

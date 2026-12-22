@@ -79,9 +79,10 @@ export interface Resumen {
   porSede: Conteo[]; porTipo: Conteo[]; porCategoria: Conteo[]; porEstado: Conteo[]
 }
 // estado: '' = todos menos los retirados, 'todos' = con retirados. personaId 0 = sin custodio.
+// Vista previa de "Traer de Aruba Central" o "Traer de Meraki" (greenlake solo viene con Aruba)
 export interface ArubaPlan {
   sincronizadoEn?: string; total: number; sinCambios: number
-  greenlake: { configurado: boolean; error?: string; dispositivos: number }
+  greenlake?: { configurado: boolean; error?: string; dispositivos: number } | null
   actualizar: { id: number; codigo: string; nombre: string; por: string; cambios: Record<string, [string | null, string]> }[]
   noEstan: { nombre?: string; ip?: string; serial: string; modelo?: string; mac?: string; sede?: string }[]   // en Aruba, sin CI
 }
@@ -118,6 +119,10 @@ export const inventarioApi = {
   // Aruba Central → inventario: vista previa y aplicar (solo admin)
   arubaVistaPrevia: () => req<ArubaPlan>('/aruba/sincronizar'),
   arubaSincronizar: () => req<{ actualizados: number; noEstan: number }>('/aruba/sincronizar', { method: 'POST' }),
+  merakiVistaPrevia: () => req<ArubaPlan>('/meraki/sincronizar'),
+  merakiSincronizar: () => req<{ actualizados: number; noEstan: number }>('/meraki/sincronizar', { method: 'POST' }),
+  // Si cada equipo (por serie) está en línea según Meraki o Aruba Central
+  estadoNube: () => req<{ porSerie: Record<string, { fuente: string; estado?: string; enLinea: boolean; visto?: string }> }>('/nube/estado'),
   porIp: (ip: string) => req<{ id: number; codigo: string; nombre: string; estado: string }>(`/activos/por-ip?${qs({ ip })}`),
   eliminarVarios: (ids: number[]) => req<{ quitados: string[]; omitidos: { codigo: string; motivo: string }[] }>('/activos/eliminar', cuerpo('POST', { ids })),
   retirar: (id: number) => req<{ id: number; codigo: string }>(`/activos/${id}/retirar`, { method: 'POST' }),

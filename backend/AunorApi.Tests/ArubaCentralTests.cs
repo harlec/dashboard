@@ -33,6 +33,25 @@ public class ArubaCentralTests
         Assert.Equal(esperado is null ? null : DateTime.Parse(esperado), AunorApi.Services.InventarioReglas.SuscripcionVence(atributos));
 
     [Theory]
+    [InlineData("Feb 8, 2027 UTC", "2027-02-08")]          // co-termination
+    [InlineData("Oct 15, 2029 UTC", "2029-10-15")]
+    [InlineData("2027-03-01T00:00:00Z", "2027-03-01")]     // licencia por equipo
+    [InlineData("N/A", null)]
+    [InlineData(null, null)]
+    public void La_fecha_de_licencia_de_Meraki_acepta_sus_dos_formatos(string? texto, string? esperado) =>
+        Assert.Equal(esperado is null ? null : DateTime.Parse(esperado), MerakiService.FechaLicencia(texto));
+
+    [Fact]
+    public void Meraki_pagina_con_la_cabecera_Link()
+    {
+        var link = "<https://api.meraki.com/api/v1/organizations/1/devices?perPage=1000&startingAfter=0000>; rel=first, " +
+                   "<https://api.meraki.com/api/v1/organizations/1/devices?perPage=1000&startingAfter=Q2KD-ZRYS-HZMX>; rel=next";
+        Assert.Equal("https://api.meraki.com/api/v1/organizations/1/devices?perPage=1000&startingAfter=Q2KD-ZRYS-HZMX", MerakiService.SiguientePagina(link));
+        Assert.Null(MerakiService.SiguientePagina("<https://api.meraki.com/x>; rel=first"));
+        Assert.Null(MerakiService.SiguientePagina(null));
+    }
+
+    [Theory]
     [InlineData("ONLINE", true)]
     [InlineData("Online", true)]
     [InlineData("OFFLINE", false)]

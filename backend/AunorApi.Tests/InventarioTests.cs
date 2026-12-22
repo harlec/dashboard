@@ -266,6 +266,30 @@ public class InventarioControllerTests
     }
 
     [Fact]
+    public async Task Meraki_completa_los_AP_por_serie_y_avisa_los_que_no_estan()
+    {
+        var (db, c) = await Nuevo(nameof(Meraki_completa_los_AP_por_serie_y_avisa_los_que_no_estan));
+        var ap = db.InvCategorias.Single(x => x.Tipo == "Network" && x.Codigo == "AP").Id;
+        await c.Crear(Req(db) with { CategoriaId = ap, Nombre = "Chimbote01", Serie = "Q3AD-WHFS-6B9P", Marca = "Cisco", Ip = "10.15.65.31" });
+        var chimbote = db.InvActivos.Single();
+
+        var meraki = new MerakiService(null!, null!, NullLogger<MerakiService>.Instance);
+        meraki.CargarDispositivos([
+            new("Q3AD-WHFS-6B9P", "Chimbote01", "MR46E", "e4:55:a8:0c:fe:39", "10.15.65.31", "MR 31.1.5", "wireless", "online", "AUNOR - Nuevo Chimbote", null, new DateTime(2027, 2, 8)),
+            new("Q2KD-NUEVO-0001", "Lima-Nuevo", "MR42", null, "10.15.52.150", null, "wireless", "offline", "AUNOR - Lima", null, null),
+        ]);
+
+        Assert.IsType<OkObjectResult>(await c.VistaPreviaMeraki(meraki));
+        Assert.IsType<OkObjectResult>(await c.SincronizarMeraki(meraki));
+
+        Assert.Equal("e4:55:a8:0c:fe:39", chimbote.Mac);
+        Assert.Equal("Cisco", chimbote.Marca);            // ya tenía marca: no se toca
+        Assert.Equal(1, db.InvActivos.Count());           // el que falta solo se avisa
+        var estado = Assert.IsType<OkObjectResult>(c.EstadoNube(meraki, new ArubaCentralService(null!, null!, NullLogger<ArubaCentralService>.Instance)));
+        Assert.NotNull(estado.Value);
+    }
+
+    [Fact]
     public async Task Eliminar_varios_quita_lo_que_puede_y_un_host_sale_junto_con_sus_maquinas()
     {
         var (db, c) = await Nuevo(nameof(Eliminar_varios_quita_lo_que_puede_y_un_host_sale_junto_con_sus_maquinas));

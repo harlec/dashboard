@@ -23,6 +23,7 @@ public class ConfiguracionController(AppDbContext db, TelegramAlertService teleg
         clave.Contains("password", StringComparison.OrdinalIgnoreCase) ||
         clave.Contains("token",    StringComparison.OrdinalIgnoreCase) ||
         clave.Contains("secret",   StringComparison.OrdinalIgnoreCase) ||
+        clave.Contains("api_key",  StringComparison.OrdinalIgnoreCase) ||
         clave.Contains("_conn",    StringComparison.OrdinalIgnoreCase);
 
     [HttpGet]
